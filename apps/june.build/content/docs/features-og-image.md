@@ -200,7 +200,7 @@ export const metadata = ({ entry }: Loaded<typeof loader>) => ({
   so it never points at a page that isn't there.
 - **`false`** emits no `hreflang` links.
 
-The sitemap follows the same field. See
+The sitemap follows the same field, and so does the page's `llms.txt` link. See
 [The sitemap lists every page](/docs/features-llms-txt#the-sitemap-lists-every-page).
 
 ## Why it matters

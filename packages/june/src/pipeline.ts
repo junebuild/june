@@ -810,7 +810,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         // prerender placeholder.
         const base = publicBase(url) ?? docConfig.basePath ?? "";
         // sections, descriptions, and Optional come from each route's `llms` export
-        const links = await collectLlmsLinks(base, routes, cfg.resolve);
+        const links = await collectLlmsLinks(base, routes, cfg.resolve, cfg.i18n);
         return text(llmsTxt(base, routes, agent, docConfig.site, links), "text/markdown; charset=utf-8");
       }
       case "/robots.txt": {
@@ -827,7 +827,8 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
           sitemapXml(
             base,
             await collectSitemapPages(await cfg.routeList(), cfg.resolve, {
-              i18n: !!cfg.i18n,
+              i18n: cfg.i18n,
+              host: new URL(base).host,
               staticPaths: cfg.staticBuild === true,
             }),
             cfg.i18n,

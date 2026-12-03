@@ -8,7 +8,7 @@ import React from "react";
 
 import { resolveAgent } from "@junejs/core/config";
 import { type I18nConfig } from "@junejs/core/i18n";
-import { route } from "@junejs/core/route";
+import { route, type LlmsEntry } from "@junejs/core/route";
 import { type DocumentConfig } from "@junejs/core/document";
 
 import { createPipeline, type RouteResolver } from "../src/pipeline";
@@ -284,6 +284,91 @@ describe("hreflang alternates narrowed by the page (Metadata.alternates)", () =>
     const html = await (await get("/zh-tw/everywhere")).text();
     expect(hreflangs(html).map(([l]) => l)).toEqual(["zh-TW", "en", "x-default"]);
   });
+});
+
+// #412: one `llms` export feeds /sitemap.xml and /llms.txt. Whichever way a route
+// names its pages, every URL either file publishes has to answer, for any reader.
+describe("llms entries for pages in some locales: sitemap.xml and llms.txt both resolve", () => {
+  // The issue's shape: every locale under a path prefix, the default included, so
+  // a bare path pins nothing and negotiates.
+  const prefixed: I18nConfig = {
+    defaultLocale: "zh-TW",
+    locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+  };
+  const posts = [
+    { slug: "only-in-zh", locales: ["zh-TW"] },
+    { slug: "everywhere", locales: ["zh-TW", "en", "ja"] },
+  ];
+  const site = (llms: () => LlmsEntry[]) => {
+    const def = route({
+      load: (ctx): unknown => {
+        const post = posts.find((p) => p.slug === ctx.params.slug);
+        if (!post?.locales.includes(ctx.locale!)) throw new Error("no entry in this locale");
+        return { slug: post.slug, locale: ctx.locale };
+      },
+      view: () => React.createElement("p", null, "hi"),
+      md: (data) => `# ${(data as { slug: string }).slug} in ${(data as { locale: string }).locale}\n`,
+      llms,
+    });
+    const pipeline = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: prefixed,
+      routeList: () => ["/[slug]"],
+      resolve: async (pathname) => {
+        const slug = pathname.slice(1);
+        if (!slug || slug.includes("/")) return null;
+        const params: Record<string, string> = pathname === "/[slug]" ? {} : { slug };
+        return { def, params, chain: [] };
+      },
+    });
+    const get = (path: string, headers?: Record<string, string>) =>
+      pipeline.fetch(new Request(`https://example.com${path}`, { headers }));
+    const paths = async (file: string, pattern: RegExp) =>
+      [...(await (await get(file)).text()).matchAll(pattern)].map((m) => new URL(m[1]!).pathname);
+    return {
+      get,
+      locs: () => paths("/sitemap.xml", /<loc>([^<]+)<\/loc>/g),
+      hreflangs: () => paths("/sitemap.xml", /hreflang="[^"]+" href="([^"]+)"/g),
+      links: () => paths("/llms.txt", /\]\((https:\/\/example\.com\/[^)]+\.md)\)/g),
+    };
+  };
+  // A reader with no preference, and one whose language a page may not be in.
+  const readers = [undefined, { "accept-language": "en" }, { "accept-language": "ja" }];
+  const sitemapPaths = ["/zh-tw/only-in-zh", "/zh-tw/everywhere", "/en/everywhere", "/ja/everywhere"];
+
+  const cases: Array<[name: string, llms: () => LlmsEntry[], links: string[]]> = [
+    [
+      "one entry per page, its locales in `alternates`",
+      () => posts.map((p) => ({ path: `/${p.slug}`, alternates: p.locales })),
+      ["/zh-tw/only-in-zh.md", "/zh-tw/everywhere.md"],
+    ],
+    [
+      "one entry per locale, each path under its locale's prefix",
+      () => posts.flatMap((p) => p.locales.map((l) => ({ path: `${prefixed.locales[l]!.path}/${p.slug}` }))),
+      ["/zh-tw/only-in-zh.md", "/zh-tw/everywhere.md", "/en/everywhere.md", "/ja/everywhere.md"],
+    ],
+  ];
+
+  for (const [name, llms, links] of cases) {
+    test(name, async () => {
+      const { get, locs, hreflangs, links: llmsLinks } = site(llms);
+
+      expect(await locs()).toEqual(["/zh-tw/only-in-zh", "/zh-tw/everywhere"]);
+      // each locale's URL once, plus x-default at the default locale's
+      expect([...new Set(await hreflangs())].sort()).toEqual([...sitemapPaths].sort());
+      expect(await llmsLinks()).toEqual(links);
+
+      for (const path of [...sitemapPaths, ...links]) {
+        for (const headers of readers) {
+          const res = await get(path, headers);
+          expect([path, headers?.["accept-language"], res.status]).toEqual([path, headers?.["accept-language"], 200]);
+        }
+      }
+      // the link's locale is the page it reads, whatever the reader asked for
+      expect(await (await get(links[0]!, { "accept-language": "en" })).text()).toContain("only-in-zh in zh-TW");
+    });
+  }
 });
 
 // Social tags see the MATCHED route and the locale's own domain, not the raw URL.

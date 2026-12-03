@@ -11,6 +11,7 @@ import {
   localeAlternates,
   localeDir,
   localeHref,
+  localePageHref,
   matchPinnedLocale,
   negotiateLocale,
   parseAcceptLanguage,
@@ -241,6 +242,60 @@ describe("localeAlternates — hreflang set", () => {
       expect(set(false)).toEqual([]);
       expect(set([])).toEqual([]);
     });
+  });
+});
+
+// The one URL for a page, shared by the sitemap <loc> and llms.txt links (#412).
+describe("localePageHref: the URL that names a page", () => {
+  const at = (only?: false | string[], currentHost = "example.com") =>
+    localePageHref(i18n, "/about", { currentHost, only });
+
+  test("a page in every locale keeps its route path", () => {
+    expect(at()).toBe("/about");
+    expect(at(false)).toBe("/about"); // no hreflang links, but the page is where it was
+    expect(at([])).toBe("/about");
+  });
+
+  test("a narrowed page keeps its route path when that is a URL it listed", () => {
+    expect(at(["en", "de"])).toBe("/about"); // en is unprefixed here
+    expect(at(["fr"], "example.fr")).toBe("/about"); // fr's own domain
+  });
+
+  test("otherwise a listed URL on this host, before one on another", () => {
+    expect(at(["de"])).toBe("/de/about");
+    expect(at(["fr", "de"])).toBe("/de/about"); // not example.fr, though fr is listed first
+    expect(at(["zh-TW", "fr"], "example.com.tw")).toBe("/tw/about"); // zh-TW's own domain, under its prefix
+  });
+
+  test("with nothing listed on this host: the default locale's URL, else the first listed", () => {
+    expect(at(["ja", "fr"])).toBe("https://example.fr/about"); // no default listed; table order: fr before ja
+    expect(at(["zh-TW", "ja"], "example.fr")).toBe("https://ja.example.com/about");
+  });
+
+  test("a locale without a domain lives on the default origin, not on a locale's domain", () => {
+    // On example.fr, `de` comes back root-relative (localeHref has no origin to
+    // give it), but https://example.fr/de/about is not its page.
+    const table: I18nConfig = {
+      defaultLocale: "en",
+      locales: { en: {}, fr: { domain: "example.fr" }, ja: { domain: "ja.example.com" }, de: { path: "/de" } },
+    };
+    const href = (only: string[], currentHost: string) => localePageHref(table, "/about", { currentHost, only });
+    expect(href(["ja", "de"], "example.fr")).toBe("https://ja.example.com/about");
+    expect(href(["ja", "de"], "example.com")).toBe("/de/about"); // on the default origin it is here
+    expect(href(["fr", "de"], "example.fr")).toBe("/about"); // fr's own page, on its own domain
+  });
+
+  test("every locale under a prefix: the default locale's URL, never the bare path", () => {
+    const prefixed: I18nConfig = {
+      defaultLocale: "zh-TW",
+      locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+    };
+    const href = (only?: string[]) => localePageHref(prefixed, "/post", { currentHost: "example.com", only });
+    expect(href(["zh-TW"])).toBe("/zh-tw/post");
+    expect(href(["zh-TW", "en", "ja"])).toBe("/zh-tw/post");
+    expect(href(["en", "ja"])).toBe("/en/post");
+    expect(href()).toBe("/post"); // unset: the path that negotiates, as before
+    expect(localePageHref(prefixed, "/", { only: ["ja"] })).toBe("/ja"); // a locale home
   });
 });
 

@@ -265,3 +265,47 @@ export function localeAlternates(
   }
   return out;
 }
+
+// The ONE URL that names a page where only one fits: a sitemap <loc>, an llms.txt
+// link. Root-relative on this host, absolute when it has to leave it.
+//
+// That is `routePath` itself for a page that named no locale (`only` absent,
+// false, or a list with no name the table has): the bare path, which is a
+// locale's own URL or negotiates one, and whatever it negotiates exists. A page
+// that narrowed its locales keeps `routePath` only when it is the URL of a
+// listed locale on this host. Otherwise that path is a locale the page isn't in,
+// or one that pins nothing, so the answer is a listed URL instead, by this order:
+//   1. on this host, the default locale's, else the first listed locale's;
+//   2. on another host, the same choice.
+// This host first, because a sitemap <loc> elsewhere is one crawlers ignore, and
+// a link elsewhere takes a reader off the site they asked about. One function
+// for every surface, so the sitemap and llms.txt can't name different URLs for
+// the same page (#412).
+//
+// "On this host" is the locale's domain when it has one. A locale without one
+// lives on the default origin, which is any host that is no locale's domain; it
+// is NOT on example.fr just because localeHref has no origin to give it there
+// and returns it root-relative.
+//
+// What this can't do: with an unprefixed default locale, the default's URL is
+// the bare path, and a bare path still negotiates for a reader who asks for
+// another configured language. No URL pins that locale, so none is picked.
+export function localePageHref(
+  i18n: I18nConfig,
+  routePath: string,
+  opts: { currentHost?: string; protocol?: string; only?: false | readonly string[] } = {},
+): string {
+  if (!Array.isArray(opts.only)) return routePath;
+  const only = new Set(opts.only.map((l) => l.toLowerCase()));
+  const listed = Object.keys(i18n.locales).filter((l) => only.has(l.toLowerCase()));
+  if (listed.length === 0) return routePath;
+  // Compared the way localeHref compares, so "here" and root-relative agree.
+  const host = opts.currentHost?.toLowerCase();
+  const domainOf = (locale: string) => i18n.locales[locale]!.domain?.toLowerCase();
+  const onLocaleDomain = Object.keys(i18n.locales).some((l) => domainOf(l) !== undefined && domainOf(l) === host);
+  const here = listed.filter((l) => (domainOf(l) ? domainOf(l) === host : !onLocaleDomain));
+  const href = (locale: string) => localeHref(i18n, routePath, locale, opts);
+  if (here.some((l) => href(l) === routePath)) return routePath;
+  const pick = (from: string[]) => (from.includes(i18n.defaultLocale) ? i18n.defaultLocale : from[0]!);
+  return href(pick(here.length ? here : listed));
+}
