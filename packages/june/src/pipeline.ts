@@ -969,9 +969,11 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
           locale = pinned.locale;
           routeBase = pinned.pathname;
         } else {
-          // Ambiguous (bare path on the default origin): the resolveLocale hook
-          // gets first say, then the built-in chain. The hook runs ONLY here —
-          // never when the URL already pinned the locale.
+          // Ambiguous: a bare path that is no locale's URL (the default locale is
+          // prefixed, or on another domain). The resolveLocale hook gets first
+          // say, then the built-in chain. The hook runs ONLY here, never when the
+          // URL already pinned the locale, and a bare path pins an unprefixed
+          // default locale.
           const override = cfg.i18n.resolveLocale?.({ url, headers: request.headers });
           locale =
             override && cfg.i18n.locales[override]

@@ -71,21 +71,52 @@ describe("i18n configured", () => {
     expect(p.matchedPath()).toBe("/thing");
   });
 
+  // `en` is unprefixed, so the bare path is its URL: the address every outbound
+  // surface publishes for it. One URL, one language, whoever asks.
+  test("a bare path is the unprefixed default locale, whatever the reader asks for", async () => {
+    const calls: string[] = [];
+    const p = makePipeline({ i18n: { ...i18n, resolveLocale: ({ url }) => (calls.push(url.pathname), "fr") } });
+    const asking: Array<Record<string, string> | undefined> = [
+      undefined,
+      { "accept-language": "de" },
+      { cookie: "june-locale=fr" },
+      { "accept-language": "fr", cookie: "june-locale=de" },
+    ];
+    for (const headers of asking) {
+      const res = await p.get("http://example.com/thing.json", headers);
+      expect(await res.json()).toEqual({ locale: "en" });
+      expect(p.matchedPath()).toBe("/thing");
+    }
+    expect(calls).toEqual([]); // the URL pinned it: the hook has nothing to decide
+  });
+});
+
+// A bare path that is no locale's URL: the default locale has a prefix too.
+describe("i18n configured, a bare path no locale owns", () => {
+  const prefixed: I18nConfig = { ...i18n, prefixDefaultLocale: true };
+
+  test("the default locale's prefix pins it like any other", async () => {
+    const p = makePipeline({ i18n: prefixed });
+    const res = await p.get("http://example.com/en/thing.json", { "accept-language": "de" });
+    expect(await res.json()).toEqual({ locale: "en" });
+    expect(p.matchedPath()).toBe("/thing");
+  });
+
   test("an ambiguous path negotiates via Accept-Language, path untouched", async () => {
-    const p = makePipeline({ i18n });
+    const p = makePipeline({ i18n: prefixed });
     const res = await p.get("http://example.com/thing.json", { "accept-language": "de" });
     expect(await res.json()).toEqual({ locale: "de" });
     expect(p.matchedPath()).toBe("/thing");
   });
 
   test("the june-locale cookie wins the ambiguous case", async () => {
-    const p = makePipeline({ i18n });
+    const p = makePipeline({ i18n: prefixed });
     const res = await p.get("http://example.com/thing.json", { cookie: "june-locale=fr" });
     expect(await res.json()).toEqual({ locale: "fr" });
   });
 
   test("no signal → defaultLocale", async () => {
-    const p = makePipeline({ i18n });
+    const p = makePipeline({ i18n: prefixed });
     const res = await p.get("http://example.com/thing.json");
     expect(await res.json()).toEqual({ locale: "en" });
   });
@@ -93,7 +124,7 @@ describe("i18n configured", () => {
   test("resolveLocale hook decides the ambiguous case (and only then)", async () => {
     const calls: string[] = [];
     const withHook: I18nConfig = {
-      ...i18n,
+      ...prefixed,
       resolveLocale: ({ url }) => {
         calls.push(url.pathname);
         return "fr";
@@ -299,10 +330,10 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
     { slug: "only-in-zh", locales: ["zh-TW"] },
     { slug: "everywhere", locales: ["zh-TW", "en", "ja"] },
   ];
-  const site = (llms: () => LlmsEntry[]) => {
+  const site = (llms: () => LlmsEntry[], table = prefixed, written = posts) => {
     const def = route({
       load: (ctx): unknown => {
-        const post = posts.find((p) => p.slug === ctx.params.slug);
+        const post = written.find((p) => p.slug === ctx.params.slug);
         if (!post?.locales.includes(ctx.locale!)) throw new Error("no entry in this locale");
         return { slug: post.slug, locale: ctx.locale };
       },
@@ -313,7 +344,7 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
     const pipeline = createPipeline({
       docConfig,
       agent: resolveAgent(undefined),
-      i18n: prefixed,
+      i18n: table,
       routeList: () => ["/[slug]"],
       resolve: async (pathname) => {
         const slug = pathname.slice(1);
@@ -369,6 +400,47 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
       expect(await (await get(links[0]!, { "accept-language": "en" })).text()).toContain("only-in-zh in zh-TW");
     });
   }
+
+  // The same promise where the default locale has no prefix. Its URL is the bare
+  // path, which used to negotiate: a page only in `en` answered 404 at the very
+  // address both files published for it, to a reader who asked for `de`.
+  test("an unprefixed default locale: its bare path is a URL that answers every reader", async () => {
+    const table: I18nConfig = { defaultLocale: "en", locales: { en: {}, de: { path: "/de" }, ja: { path: "/ja" } } };
+    const written = [
+      { slug: "only-in-en", locales: ["en"] },
+      { slug: "only-in-de", locales: ["de"] },
+      { slug: "everywhere", locales: ["en", "de", "ja"] },
+    ];
+    const { get, locs, hreflangs, links } = site(
+      () => written.map((p) => ({ path: `/${p.slug}`, alternates: p.locales })),
+      table,
+      written,
+    );
+
+    const published = ["/only-in-en", "/de/only-in-de", "/everywhere", "/de/everywhere", "/ja/everywhere"];
+    expect(await locs()).toEqual(["/only-in-en", "/de/only-in-de", "/everywhere"]);
+    expect([...new Set(await hreflangs())].sort()).toEqual([...published].sort());
+    expect(await links()).toEqual(["/only-in-en.md", "/de/only-in-de.md", "/everywhere.md"]);
+
+    const asking: Array<Record<string, string> | undefined> = [
+      undefined,
+      { "accept-language": "de" },
+      { "accept-language": "ja" },
+      { cookie: "june-locale=de" },
+    ];
+    for (const path of [...published, ...(await links())]) {
+      for (const headers of asking) {
+        const res = await get(path, headers);
+        expect([path, headers, res.status]).toEqual([path, headers, 200]);
+      }
+    }
+    // one URL, one language: the bare path is `en` for the reader who prefers `de`
+    for (const headers of asking) {
+      expect(await (await get("/everywhere.md", headers)).text()).toContain("everywhere in en");
+    }
+    // and a page that isn't in the default locale has no page at the bare path
+    expect((await get("/only-in-de", { "accept-language": "de" })).status).toBe(404);
+  });
 });
 
 // Social tags see the MATCHED route and the locale's own domain, not the raw URL.

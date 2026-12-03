@@ -1,5 +1,6 @@
 // The pure host-resolution layer: inbound resolve (domain / path / subdomain /
-// mixed), the ambiguous-case negotiation chain, and outbound localeHref. These
+// mixed / the default locale's bare path), the negotiation chain for a path
+// that is no locale's URL, and outbound localeHref. These
 // functions are the single source of truth for both dev and the built worker, so
 // they carry the real coverage for i18n routing.
 
@@ -85,13 +86,33 @@ describe("matchPinnedLocale — URL pins the locale", () => {
     expect(matchPinnedLocale(i18n, "Example.FR:3000", "/x")?.locale).toBe("fr");
   });
 
-  test("a bare path on the default origin is ambiguous → null", () => {
-    expect(matchPinnedLocale(i18n, "example.com", "/about")).toBeNull();
-    expect(matchPinnedLocale(i18n, "example.com", "/")).toBeNull();
+  // The bare path is the address localeHref gives an unprefixed default locale,
+  // so it has to resolve to that locale: one URL, one page.
+  test("a bare path on the default origin is the unprefixed default locale's URL", () => {
+    for (const pathname of ["/about", "/"]) {
+      expect(matchPinnedLocale(i18n, "example.com", pathname)).toEqual({ locale: "en", pathname, pinned: true });
+      expect(localeHref(i18n, pathname, "en", { currentHost: "example.com" })).toBe(pathname);
+    }
   });
 
   test("a prefix only matches on a segment boundary (no '/desktop' for '/de')", () => {
-    expect(matchPinnedLocale(i18n, "example.com", "/desktop")).toBeNull();
+    expect(matchPinnedLocale(i18n, "example.com", "/desktop")).toEqual({
+      locale: "en",
+      pathname: "/desktop", // the default locale's page, nothing stripped
+      pinned: true,
+    });
+  });
+
+  test("a bare path is ambiguous where the default locale doesn't own it → null", () => {
+    // its own `path`: every locale is under a prefix
+    const prefixed: I18nConfig = { defaultLocale: "en", locales: { en: { path: "/en" }, de: { path: "/de" } } };
+    expect(matchPinnedLocale(prefixed, "example.com", "/about")).toBeNull();
+    expect(matchPinnedLocale(prefixed, "example.com", "/")).toBeNull();
+    expect(matchPinnedLocale(prefixed, "example.com", "/english")).toBeNull(); // not "/en"'s
+    // a domain of its own: the default origin is some other host
+    const abroad: I18nConfig = { defaultLocale: "en", locales: { en: { domain: "example.com" }, de: { path: "/de" } } };
+    expect(matchPinnedLocale(abroad, "preview.example.dev", "/about")).toBeNull();
+    expect(matchPinnedLocale(abroad, "example.com", "/about")?.locale).toBe("en"); // on its domain it is pinned
   });
 
   test("longest prefix wins when paths nest", () => {
@@ -169,15 +190,30 @@ describe("resolveRequestLocale — pinned else negotiated", () => {
     ).toEqual({ locale: "fr", pathname: "/x", pinned: true });
   });
 
+  test("the unprefixed default locale's bare path beats them too, the override included", () => {
+    expect(
+      resolveRequestLocale(i18n, {
+        host: "example.com",
+        pathname: "/about",
+        acceptLanguage: "de",
+        cookie: "de",
+        override: "ja",
+      }),
+    ).toEqual({ locale: "en", pathname: "/about", pinned: true });
+  });
+
+  // Where the bare path is no locale's URL: the default locale has a prefix.
+  const prefixed: I18nConfig = { ...i18n, prefixDefaultLocale: true };
+
   test("ambiguous → negotiation, pathname preserved", () => {
     expect(
-      resolveRequestLocale(i18n, { host: "example.com", pathname: "/about", acceptLanguage: "de" }),
+      resolveRequestLocale(prefixed, { host: "example.com", pathname: "/about", acceptLanguage: "de" }),
     ).toEqual({ locale: "de", pathname: "/about", pinned: false });
   });
 
   test("a valid override (resolveLocale hook) wins over negotiation", () => {
     expect(
-      resolveRequestLocale(i18n, {
+      resolveRequestLocale(prefixed, {
         host: "example.com",
         pathname: "/",
         acceptLanguage: "de",
@@ -188,7 +224,7 @@ describe("resolveRequestLocale — pinned else negotiated", () => {
 
   test("an invalid override is ignored", () => {
     expect(
-      resolveRequestLocale(i18n, { host: "example.com", pathname: "/", override: "xx" }).locale,
+      resolveRequestLocale(prefixed, { host: "example.com", pathname: "/", override: "xx" }).locale,
     ).toBe("en");
   });
 });
