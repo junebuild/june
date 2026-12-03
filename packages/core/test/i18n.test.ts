@@ -272,6 +272,19 @@ describe("localePageHref: the URL that names a page", () => {
     expect(at(["zh-TW", "ja"], "example.fr")).toBe("https://ja.example.com/about");
   });
 
+  test("a locale without a domain lives on the default origin, not on a locale's domain", () => {
+    // On example.fr, `de` comes back root-relative (localeHref has no origin to
+    // give it), but https://example.fr/de/about is not its page.
+    const table: I18nConfig = {
+      defaultLocale: "en",
+      locales: { en: {}, fr: { domain: "example.fr" }, ja: { domain: "ja.example.com" }, de: { path: "/de" } },
+    };
+    const href = (only: string[], currentHost: string) => localePageHref(table, "/about", { currentHost, only });
+    expect(href(["ja", "de"], "example.fr")).toBe("https://ja.example.com/about");
+    expect(href(["ja", "de"], "example.com")).toBe("/de/about"); // on the default origin it is here
+    expect(href(["fr", "de"], "example.fr")).toBe("/about"); // fr's own page, on its own domain
+  });
+
   test("every locale under a prefix: the default locale's URL, never the bare path", () => {
     const prefixed: I18nConfig = {
       defaultLocale: "zh-TW",
