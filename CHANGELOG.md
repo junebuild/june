@@ -14,6 +14,10 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-03
+
+With `i18n`, the sitemap submits every locale's URL of a page. No migration is needed.
+
 ### Added
 
 - `@junejs/core/i18n` exports `localePageHrefs`: every URL a page has on a host, one per
@@ -31,6 +35,17 @@ before you upgrade lists it under **Known limitations**.
   (`/about`) in `sitemap.xml`, where the build writes no file. It lists the locale URLs
   (`/en/about`, `/de/about`), which are the files that exist. A dynamic route's page is
   listed at the locale URLs its `staticPaths` prerendered and no others (#417).
+- A route whose own path is a locale's prefix (the route `/en` beside a locale at `/en`)
+  was listed at that bare path, which is the locale's home page. It is listed at its
+  locale URLs, `/en/en` and `/de/en` (#417).
+
+### Known limitations
+
+- In a `static()` build, the `hreflang` links of a dynamic route's page name every locale
+  the page is in, as its `<head>` does, so one can point at a locale URL `staticPaths` did
+  not prerender. Set `alternates` on the page's `llms` entry to the locales it was built in.
+- The sitemap is one file. A site past the protocol's 50,000 URLs per file, which a page
+  count times a locale count reaches sooner, is not split into several.
 
 ## [0.2.5] - 2026-12-03
 
@@ -619,7 +634,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/junebuild/june/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/junebuild/june/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/junebuild/june/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/junebuild/june/compare/v0.2.2...v0.2.3
