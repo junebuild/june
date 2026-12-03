@@ -1,5 +1,12 @@
 # @junejs/db
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [[`e23807c`](https://github.com/junebuild/june/commit/e23807c03afe2df3c0ad03b489b8189c3c8e11ce)]:
+  - @junejs/core@0.2.4
+
 ## 0.2.3
 
 ### Patch Changes
