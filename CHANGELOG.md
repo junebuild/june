@@ -29,7 +29,8 @@ before you upgrade lists it under **Known limitations**.
   sitemap gets longer by about one entry per page per locale (#417).
 - A `static()` build with every locale under a path prefix listed a page's bare path
   (`/about`) in `sitemap.xml`, where the build writes no file. It lists the locale URLs
-  (`/en/about`, `/de/about`), which are the files that exist (#417).
+  (`/en/about`, `/de/about`), which are the files that exist. A dynamic route's page is
+  listed at the locale URLs its `staticPaths` prerendered and no others (#417).
 
 ## [0.2.5] - 2026-12-03
 

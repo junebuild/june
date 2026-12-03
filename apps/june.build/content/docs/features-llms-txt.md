@@ -123,7 +123,8 @@ list of those pages. A `static()` build still lists them through
 `staticPaths` stays a build-time hook, so a crawler fetching `/sitemap.xml`
 never triggers it. The one exception is the `static()` target, which already
 runs `staticPaths` to prerender. Its prerendered sitemap lists those pages too,
-except with i18n, where they arrive locale-prefixed.
+except with i18n, where they arrive locale-prefixed. There they add no page;
+they decide which locale URLs of a listed page are in the sitemap (below).
 
 An entry's `lastModified` becomes that page's `<lastmod>`: a `"2026-09-27"`
 string, a full ISO timestamp, or a `Date` (a YAML `date:` field works as-is).
@@ -193,6 +194,14 @@ path prefix, that path is no locale's URL, so the sitemap lists it beside the
 locale URLs. A `static()` build leaves it out: it writes a page's files at
 the locale URLs only, and its sitemap lists exactly those.
 
+A `static()` build's sitemap names files, so a dynamic route's pages are held
+to what its `staticPaths` wrote. A static route is prerendered in every
+locale. A dynamic route is prerendered at the paths `staticPaths` returns and
+no others, so a page listed by `llms` appears at the locale URLs among them:
+with `staticPaths` returning `/post` only, `/de/post` is not a file and is not
+listed, and a listed page with no file at all is left out. On a server every
+locale URL of the page answers, and all of them are listed.
+
 Every URL listed this way answers every reader, whatever language they ask
 for. With an unprefixed default locale, the bare path is that locale's URL and
 always serves it: a page narrowed to the default locale is listed at its bare
@@ -229,7 +238,8 @@ links are the locales the entries listed, unless one of them sets
   domain is listed by `alternates`, not by path.
 - A page whose own path starts with a locale's prefix (the slug `en` beside a
   locale at `/en`) is listed by a locale URL, `/en/en`. Bare, it reads as the
-  locale's home.
+  locale's home, so the sitemap never lists it at that path: a route named
+  `/en` appears at `/en/en` and `/de/en`.
 
 ## The generated skill and the catalog
 

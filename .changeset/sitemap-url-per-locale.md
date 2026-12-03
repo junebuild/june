@@ -24,6 +24,8 @@ Before, a page was one `<url>`: its `<loc>` was the page in one locale, and ever
 - A locale on its own domain is linked from every entry but is not a `<loc>`: that domain serves its own sitemap.
 - On a server nothing is removed. The URL that was a page's `<loc>` is still its first entry. Where every locale has a path prefix, a page that named no locales keeps its bare path as an entry beside the locale URLs.
 - **A `static()` build no longer lists a bare path it never wrote.** Where every locale has a path prefix, the build writes a page at `/en/about` and `/de/about` and nothing at `/about`, yet the sitemap listed `/about`, a 404 on a static host. It now lists the locale URLs only, so the prerendered sitemap names exactly the files that exist.
-- `@junejs/core/i18n` exports `localePageHrefs`, the list this is built from, and `sitemapXml` takes `{ staticBuild }` as a fourth argument.
+- **A `static()` build lists a dynamic route's page only where it wrote a file.** A dynamic route is prerendered at the paths its `staticPaths` returns and no others, so with `staticPaths: ["/post"]` there is no `/de/post`. The page is listed at the locale URLs among those paths; one with no file is left out. Static routes are prerendered in every locale and are listed in every locale.
+- A route whose own path is a locale's prefix (the route `/en` beside a locale at `/en`) is listed at its locale URLs, `/en/en` and `/de/en`, never at the bare `/en`, which is that locale's home page.
+- `@junejs/core/i18n` exports `localePageHrefs`, the list this is built from. `sitemapXml` takes `{ staticBuild }` as a fourth argument, and a `SitemapPage` can carry `prerendered`, the paths a static build wrote for it.
 
 No migration is needed. The sitemap gets longer: about one entry per page per locale.
