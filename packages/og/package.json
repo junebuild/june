@@ -57,7 +57,7 @@
     "@vercel/og": "^0.11.1",
     "@types/react": "catalog:",
     "react": "catalog:",
-    "satori": "^0.26.0",
+    "satori": "^0.64.3",
     "typescript": "^7.0.0",
     "workers-og": "^0.0.27"
   },
