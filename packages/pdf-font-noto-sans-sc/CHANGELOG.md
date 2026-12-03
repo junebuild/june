@@ -1,5 +1,12 @@
 # @junejs/pdf-font-noto-sans-sc
 
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/pdf-typst-wasm@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes

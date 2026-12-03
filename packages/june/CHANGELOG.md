@@ -1,5 +1,45 @@
 # @junejs/server
 
+## 0.2.3
+
+### Patch Changes
+
+- [#407](https://github.com/junebuild/june/pull/407) [`84631f8`](https://github.com/junebuild/june/commit/84631f8ef8b8802ade498db8d026306316e74c3a) Thanks [@linyiru](https://github.com/linyiru)! - A page that exists in only some `i18n` locales can now say which, so its `hreflang` links stop pointing at URLs that answer 404 ([#406](https://github.com/junebuild/june/issues/406)). Before this, every page listed every locale in the table plus `x-default`, and nothing in app code could remove one.
+
+  Set `metadata.alternates` to the locales the page exists in:
+
+  ```ts
+  export const metadata = ({ entry }: Loaded<typeof loader>) => ({
+    title: entry.title,
+    alternates: entry.locales, // e.g. ["zh-TW", "ja"]
+  });
+  ```
+
+  Unset keeps every locale, as before. An array keeps only those locales: include the page's own, names match the `i18n` table case-insensitively, and a name the table doesn't have is ignored. `x-default` stays only when the default locale is in the list. `false` emits no `hreflang` links.
+
+  The sitemap follows the same field. A static route's static `metadata.alternates` applies to its sitemap entry. A dynamic page listed through `llms` entries takes `alternates` on its entry, because its metadata needs a load the sitemap doesn't run:
+
+  ```ts
+  export const llms = () =>
+    posts.map((p) => ({ path: `/blog/${p.slug}`, alternates: p.locales }));
+  ```
+
+  A narrowed entry's `<loc>` is always a URL the page listed: its own path when that is one of them, otherwise the default locale's URL when that locale is listed, else the first listed locale's. So a list without the default locale no longer leaves a `<loc>` with no page, and with `prefixDefaultLocale` a narrowed page gets `/en/page` instead of the bare path that negotiates a locale. Nothing changes for an app that sets neither field.
+
+- [#411](https://github.com/junebuild/june/pull/411) [`5a5075b`](https://github.com/junebuild/june/commit/5a5075b93b7edad72f58d81dd26df6d18ba338ae) Thanks [@linyiru](https://github.com/linyiru)! - The optional `react-server-dom-webpack` peer is now `19.3.1`, the release that pairs with React 19.3.1. A fresh install resolves `react` and `react-dom` to 19.3.1, and June is tested against that set. An app that installs `react-server-dom-webpack` itself should move it to `19.3.1`, which needs `react` and `react-dom` 19.3.1 or later:
+
+  ```bash
+  bun add react@^19.3.1 react-dom@^19.3.1 react-server-dom-webpack@19.3.1
+  ```
+
+  An app that does not install it has nothing to change. The `react` and `react-dom` peer ranges stay `^19.2.0`.
+
+- [#411](https://github.com/junebuild/june/pull/411) [`b221888`](https://github.com/junebuild/june/commit/b221888cb75cb141e8d607e72c6242640b2b2fd4) Thanks [@linyiru](https://github.com/linyiru)! - `@junejs/server` now depends on `@momiji-rs/sparkdown` `^0.1.0` (the Markdown renderer for content entries) and `oxc-parser` `^0.161.0` (the parser that finds islands at build time). Both install with the package, so there is nothing to change in an app. Content renders the same: the docs site's generated content is byte-identical under the new renderer.
+
+- Updated dependencies [[`84631f8`](https://github.com/junebuild/june/commit/84631f8ef8b8802ade498db8d026306316e74c3a)]:
+  - @junejs/core@0.2.3
+  - @junejs/db@0.2.3
+
 ## 0.2.2
 
 ### Patch Changes
