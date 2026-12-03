@@ -1,6 +1,6 @@
 {
   "name": "@junejs/pdf-font-noto-sans-jp",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "June — Noto Sans JP (Japanese, regular and bold) as an offline font provider for @junejs/pdf-typst-wasm: no network call, on Node, Bun, Deno and Cloudflare Workers.",
   "type": "module",
   "license": "MIT AND OFL-1.1",
@@ -44,12 +44,12 @@
     "test": "bun test"
   },
   "peerDependencies": {
-    "@junejs/pdf-typst-wasm": "^0.2.3"
+    "@junejs/pdf-typst-wasm": "^0.2.4"
   },
   "devDependencies": {
-    "@junejs/pdf": "^0.2.3",
-    "@junejs/pdf-typst-wasm": "^0.2.3",
-    "@junejs/server": "^0.2.3"
+    "@junejs/pdf": "^0.2.4",
+    "@junejs/pdf-typst-wasm": "^0.2.4",
+    "@junejs/server": "^0.2.4"
   },
   "keywords": [
     "june",
