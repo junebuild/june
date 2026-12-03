@@ -64,20 +64,31 @@ export async function collectLlmsLinks(origin: string, routes: string[], resolve
 // Which of those variants exist is the page's to say (#406), from what is known
 // without a load: a static route's static `metadata.alternates`, or `alternates`
 // on the `llms` entry that names the page (the only word a dynamic page has
-// here, and it wins on a static route too). Unsaid → every locale.
+// here, and it wins on a static route's own entry too). Unsaid → every locale.
 export async function collectSitemapPages(
   routes: string[],
   resolve: RouteResolver,
   opts: { i18n?: boolean; staticPaths?: boolean } = {},
 ): Promise<SitemapPage[]> {
   const pages = new Map<string, SitemapPage>();
-  const add = (path: string, lastModified?: string | Date, alternates?: false | string[]) => {
+  // Paths a static route serves. It wins the URL over a [param] match, so which
+  // locales the page exists in is its word alone, unset included (every locale),
+  // whichever route is listed first. A dynamic entry naming the same path
+  // describes a page that route never renders.
+  const served = new Set<string>();
+  const add = (path: string, lastModified?: string | Date, alternates?: false | string[], serves = false) => {
     const key = path === "/" ? "/" : path.replace(/\/+$/, "");
     const page = pages.get(key) ?? { path: key };
     pages.set(key, page);
-    // first word wins, per field: a page listed twice keeps what it already said
+    // first date wins: a page listed twice keeps the one it already has
     if (lastModified && !page.lastModified) page.lastModified = lastModified;
-    if (alternates !== undefined && page.alternates === undefined) page.alternates = alternates;
+    if (serves) {
+      served.add(key);
+      if (alternates === undefined) delete page.alternates;
+      else page.alternates = alternates;
+    } else if (!served.has(key) && alternates !== undefined && page.alternates === undefined) {
+      page.alternates = alternates;
+    }
   };
   for (const route of routes) {
     const resolved = await resolve(route);
@@ -92,7 +103,7 @@ export async function collectSitemapPages(
       const own = entries.find((e) => (e.path ?? route) === route);
       // Static metadata only: a metadata FUNCTION needs loader data we don't run here.
       const meta = typeof def.metadata === "object" ? def.metadata : undefined;
-      add(route, own?.lastModified, own?.alternates ?? meta?.alternates);
+      add(route, own?.lastModified, own?.alternates ?? meta?.alternates, true);
       continue;
     }
     for (const e of entries) if (e.path) add(e.path, e.lastModified, e.alternates);
