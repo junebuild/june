@@ -273,6 +273,23 @@ describe("sitemapXml()", () => {
     expect(locs(["/page"])).toEqual([`${ORIGIN}/page`]);
   });
 
+  // Each locale domain serves its own sitemap; a <loc> on another host is one
+  // crawlers ignore, so it leaves this host only when the page isn't on it.
+  test("on a locale's own domain, a narrowed page's <loc> stays on that host while the page is listed there", () => {
+    const i18n = {
+      defaultLocale: "en",
+      locales: { en: { domain: "example.com" }, de: { domain: "example.de" }, fr: { domain: "example.fr" } },
+    };
+    const DE = "https://example.de";
+    const locs = (alternates?: string[]) =>
+      [...sitemapXml(DE, [{ path: "/page", alternates }], i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs()).toEqual([`${DE}/page`]);
+    expect(locs(["en", "de"])).toEqual([`${DE}/page`]); // listed here: not the default locale's host
+    expect(locs(["de"])).toEqual([`${DE}/page`]);
+    expect(locs(["en", "fr"])).toEqual(["https://example.com/page"]); // not on this host: the default's
+    expect(locs(["fr"])).toEqual(["https://example.fr/page"]);
+  });
+
   test("a page's lastModified becomes <lastmod>; a bad value is dropped, never emitted", () => {
     const xml = sitemapXml(ORIGIN, [
       { path: "/a", lastModified: "2026-09-27" },

@@ -211,14 +211,20 @@ export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, 
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
       if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
       const alternates = localeAlternates(i18n, r, { currentHost: host, protocol, only });
-      // <loc> is the canonical path: the default locale's URL, or with a prefixed
-      // default the bare path that negotiates one. Either is safe while the page
-      // exists in every locale. A page that narrowed its locales names one of the
-      // URLs it listed instead: the default locale's (x-default, present only when
-      // that locale is in the set), else its first locale's. The canonical path
-      // could be a locale the page isn't in, or negotiate one.
-      const listed = Array.isArray(only) ? (alternates.find((a) => a.hreflang === "x-default") ?? alternates[0]) : undefined;
-      const loc = `<loc>${xmlEscape(listed ? abs(listed.href) : origin + r)}</loc>`;
+      // <loc> is the canonical path on this origin: a locale's own URL, or with a
+      // prefixed default the bare path that negotiates one. Either is safe while
+      // the page exists in every locale. A page that narrowed its locales keeps
+      // it only if it is one of the URLs the page listed. Otherwise it is a locale
+      // the page isn't in, or negotiates one, and <loc> names a listed URL
+      // instead: the default locale's (x-default, present only when that locale
+      // is in the set), else the first locale's. It leaves this origin only then,
+      // since crawlers ignore a <loc> on another host.
+      const canonical = origin + r;
+      const elsewhere =
+        Array.isArray(only) && !alternates.some((a) => abs(a.href) === canonical)
+          ? (alternates.find((a) => a.hreflang === "x-default") ?? alternates[0])
+          : undefined;
+      const loc = `<loc>${xmlEscape(elsewhere ? abs(elsewhere.href) : canonical)}</loc>`;
       const lines = [
         loc,
         ...(lastmod ? [lastmod] : []),
