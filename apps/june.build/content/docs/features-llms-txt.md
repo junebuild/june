@@ -75,7 +75,7 @@ export const llms = (): LlmsEntry[] =>
 ```
 
 An entry is `{ path, title?, description?, section?, optional?,
-lastModified? }`. A static
+lastModified?, alternates? }`. A static
 route can export a single object (`export const llms = { section: "Project" }`)
 to change its section, and `export const llms = false` leaves a route out.
 Sections appear in the order they're first seen, and `## Optional` is always
@@ -138,6 +138,26 @@ export const llms = (): LlmsEntry[] =>
     lastModified: d.data.updated ?? d.data.date,
   }));
 ```
+
+With `i18n`, each page lists an `hreflang` link for every locale in the
+table. A page that exists in only some locales narrows that list the way it
+narrows its `<head>` (see
+[Which locales a page is in](/docs/features-og-image#which-locales-a-page-is-in)).
+A static route's static `metadata.alternates` applies to its sitemap entry as
+well. A dynamic page's metadata needs a load the sitemap doesn't run, so its
+`llms` entry carries the same field:
+
+```ts
+export const llms = (): LlmsEntry[] =>
+  DOCS.map((d) => ({
+    path: `/docs/${d.slug}`,
+    alternates: d.locales, // the locales this page exists in; false → no links
+  }));
+```
+
+When the list leaves out the default locale, the entry's `<loc>` is the URL of
+the first locale listed, since the default-locale URL has no page.
+`alternates` changes nothing in `llms.txt`, which stays single-language.
 
 ## The generated skill and the catalog
 
