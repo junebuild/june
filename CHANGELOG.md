@@ -1,11 +1,182 @@
 # Changelog
 
-User-facing changes, newest first. The conventional-commit history is the source
-of truth; this file summarizes what matters per release.
+All notable changes to June are recorded in this file, newest first.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Since 0.2.0
+every published package shares one version, so one entry covers them all. June is pre-1.0: a
+minor or patch release may include a breaking change, and an entry says so under **Changed**
+or **Removed**, with how to migrate (see the
+[stability policy](apps/june.build/content/docs/stability.md)).
+
+This file says what matters to someone upgrading. Each package's own `CHANGELOG.md` is
+generated from changesets and lists every change. A release with a limitation worth knowing
+before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
-## [0.2.0] — 2026-10-14
+## [0.2.5] - 2026-12-03
+
+One behaviour change in `i18n` routing.
+
+### Changed
+
+- **A bare path always serves an unprefixed default locale.** With
+  `{ defaultLocale: "en", locales: { en: {}, de: { path: "/de" } } }`, `/about` is the
+  English page for every reader and `/de/about` the German one. A bare path no longer picks
+  a language from the `june-locale` cookie or `Accept-Language` (#415).
+
+  Nothing changes where the default locale has a prefix: with `prefixDefaultLocale: true`,
+  or a `path` on every locale, a bare path is still no locale's URL and negotiates as
+  before. If you relied on `/` picking the reader's language while the default locale sat
+  at `/`, move to that setup, or redirect in `app/_middleware`. Redirect only a visit that
+  starts outside your site (`Sec-Fetch-Site` is not `same-origin`), or a reader who clicks
+  your "English" link is sent straight back.
+- `matchPinnedLocale` returns the default locale for such a path, where it returned `null`.
+  The `resolveLocale` hook is no longer called for it.
+
+### Fixed
+
+- A page that exists only in an unprefixed default locale answered 404 to a reader whose
+  browser asked for another configured language, at the address `sitemap.xml`, `llms.txt`
+  and the page's own `hreflang` link published for it (#412, #415).
+- A bare path under an unprefixed default locale answered in different languages without a
+  `Vary` header naming why, so a cache keyed by URL could hand one reader's language to
+  the next.
+- The dev server and the worker serve the same page at a bare path as a `static()` build,
+  which already wrote it as the default locale.
+
+### Known limitations
+
+- With every locale under a path prefix, a bare path still negotiates a language in place,
+  and its response does not name `Accept-Language` or `Cookie` in `Vary`. Link and cache
+  the locale URLs (`/en/about`), which each have one language.
+- `sitemap.xml` and `llms.txt` fetched from a locale's own domain cannot name pages on the
+  default origin, and per-locale entry paths are not recognised there. Sites on a single
+  domain are not affected.
+
+## [0.2.4] - 2026-12-03
+
+One `llms` export leaves both `/sitemap.xml` and `/llms.txt` correct for a page that exists
+in only some `i18n` locales.
+
+### Added
+
+- An `llms` entry `path` under a locale's prefix is that locale's URL of the page, so a
+  dynamic route can list a page once per locale. `llms.txt` links each entry as written, and
+  a locale's home (`path: "/ja"`) as `/ja/index.md`. The sitemap lists one page under its
+  route path, with `hreflang` links for the locales the entries listed, or for the entry's
+  `alternates` when set (#412, #413).
+
+  ```ts
+  // one entry per page: say which locales it is in
+  export const llms = () =>
+    posts.map((p) => ({ path: `/blog/${p.slug}`, alternates: p.locales }));
+
+  // or one entry per locale: each path is that locale's URL
+  export const llms = () =>
+    posts.flatMap((p) =>
+      p.locales.map((l) => ({ path: `/${l.toLowerCase()}/blog/${p.slug}`, title: p.title[l] })),
+    );
+  ```
+
+### Changed
+
+- A page whose own path starts with a locale's prefix (the slug `en` beside a locale at
+  `/en`) reads as that locale's home when an `llms` entry lists it bare. List it by a locale
+  URL instead: `path: "/en/en"`. A static route with no `llms` export is not affected.
+- A narrowed page's sitemap `<loc>` prefers its own host. With `en` at `/`, `de` at `/de`
+  and `fr` on `example.fr`, a page with `alternates: ["fr", "de"]` gets
+  `<loc>https://example.com/de/page</loc>` in `example.com`'s sitemap, where it got the
+  `example.fr` URL that crawlers skip (#413).
+
+### Fixed
+
+- With every locale under a path prefix, `llms.txt` linked a page that narrowed its locales
+  at its bare path, which answered 404 to a reader whose language the page isn't in. It is
+  linked at the URL the sitemap's `<loc>` names: `alternates: ["zh-TW"]` with
+  `path: "/post"` is `/zh-tw/post.md` (#412, #413).
+- Listing a page once per locale put a doubly prefixed URL in the sitemap
+  (`/zh-tw/en/post`) (#412).
+
+### Known limitations
+
+- With an unprefixed default locale, a page narrowed to that locale answered 404 at its bare
+  path for a reader who asked for another configured language. Fixed in 0.2.5.
+- `sitemap.xml` and `llms.txt` fetched from a locale's own domain cannot name pages on the
+  default origin, and per-locale entry paths are not recognised there.
+
+## [0.2.3] - 2026-12-03
+
+### Added
+
+- `metadata.alternates` names the `i18n` locales a page exists in, so its `hreflang` links
+  stop pointing at pages that answer 404. Unset keeps every locale. An array keeps only
+  those locales: names match the `i18n` table case-insensitively, and `x-default` stays
+  only when the default locale is listed. `false` emits no `hreflang` links (#406, #407).
+
+  ```ts
+  export const metadata = ({ entry }: Loaded<typeof loader>) => ({
+    title: entry.title,
+    alternates: entry.locales, // e.g. ["zh-TW", "ja"]
+  });
+  ```
+- The sitemap follows the same field: a static route's static `metadata.alternates`, or
+  `alternates` on the `llms` entry that lists a dynamic page. A narrowed entry's `<loc>` is
+  always a URL the page listed (#407).
+
+### Changed
+
+- The optional `react-server-dom-webpack` peer of `@junejs/server` is `19.3.1`, the release
+  that pairs with React 19.3.1. An app that installs it itself should move it to `19.3.1`,
+  with `react` and `react-dom` 19.3.1 or later. The `react` and `react-dom` peer ranges
+  stay `^19.2.0` (#411).
+- `@junejs/server` depends on `@momiji-rs/sparkdown` `^0.1.0` and `oxc-parser` `^0.161.0`.
+  Content renders the same (#411).
+
+### Known limitations
+
+- On a site whose locales span more than one domain, a narrowed sitemap entry could get a
+  `<loc>` on another domain while the page had a URL on the sitemap's own host. Fixed in
+  0.2.4.
+
+## [0.2.2] - 2026-10-19
+
+### Added
+
+- Right-to-left PDFs. Text direction follows Unicode's bidi rules. The document direction
+  comes from `lang`, or without one from the first strong character. Each block (paragraph,
+  heading, table cell, list) picks its own direction like HTML's `dir="auto"`, and a leading
+  U+200F forces right to left (#394, #396).
+- `createNativeRuntime(agents, path, { open })` opens the sessions file through your
+  function: a per-tenant encrypted store, or another SQLite driver. The runtime still owns
+  the handle (#402).
+- `@junejs/server/agent-native` exports `fromPrepare()`, which adapts `node:sqlite` and
+  `better-sqlite3`-shaped drivers, plus the `SyncSqlite`, `SyncStatement` and
+  `PreparedSqlite` types (#402).
+
+## [0.2.1] - 2026-10-14
+
+### Added
+
+- `unbundled` entries in `@junejs/pdf-typst-wasm` and `@junejs/pdf-font-noto-sans-tc` keep
+  the 29 MiB engine and about 11 MiB of fonts out of a `bun build --compile` binary until
+  the first render: 59.4 MiB against 99.8 MiB with the default entries. Every file is
+  checked against its size and SHA-256 before use, and `renderer.egress` declares the hosts
+  it may fetch from (#388).
+- `@junejs/server/assets`: `assetCache({ dir })` is a ready loader for those entries. It
+  downloads each file once into a directory you own, takes your own mirror via `urls`, and
+  runs `offline: true` from pre-seeded files (#390).
+- `@junejs/pdf-font-noto-sans-sc`, `-jp` and `-kr`: Simplified Chinese, Japanese and Korean
+  PDFs with no network call, in the same shape as `-tc` (#393).
+
+### Fixed
+
+- `june build` for Workers writes a `Data` rule into the generated `wrangler.jsonc` for the
+  font and image files the bundle imports, so a worker using a font package no longer fails
+  `wrangler deploy` with `No loader is configured for ".otf" files`. A hand-written wrangler
+  config is left alone, with a warning that prints the rule to add (#384).
+
+## [0.2.0] - 2026-10-14
 
 The first release out of the `dev` prereleases, and the first where every published package
 shares one version: `@junejs/core`, `server`, `cli`, `db`, `juno`, `i18n`, `og`, `pdf`,
@@ -13,10 +184,90 @@ shares one version: `@junejs/core`, `server`, `cli`, `db`, `juno`, `i18n`, `og`,
 through 0.2.x. Each package's `CHANGELOG.md` has the full list of changes since its last
 stable release; `create-june`'s template now depends on `^0.2.0`.
 
-Upgrading from a `dev` prerelease: `@junejs/server` goes from `1.0.0-dev.*` to `0.2.0`, so
-replace a `^1.0.0-dev…` range with `^0.2.0`.
+### Added
 
-## [0.0.38]
+- Every described `defineAction` is also `POST /api/<id>`, with a generated OpenAPI 3.1
+  document at `/openapi.json` (#235, #243). Actions carry identity: `requiresPrincipal` is
+  enforced on every dispatch path, and `createPipeline({ identity })` resolves the caller
+  once (#121).
+- MCP 2026-07-28. Client and server speak that protocol first and fall back to the 2025 era
+  (#259, #309). Connections handle paginated `tools/list`, valid tool ids and per-credential
+  legacy sessions (#252, #254, #258).
+- The turn is a live process: a durable, observable stream of typed events, streaming-first
+  models, suspend/resume and proactive turns (#60, #62, #68). `requestInput` gains
+  answerers, parked sessions and attributed notes (#274, #280, #288, #291, #293).
+- `@junejs/core/supervise`: the operator supervision contract, version 1 (#298).
+- Agents answer with files: `ctx.files.put(...)` stores what a tool produces and the turn
+  emits `file.attached`; Slack uploads them into the thread (#361).
+- PDF output as an agent tool: `@junejs/pdf`, with `@junejs/pdf-typst-wasm`, a Typst engine
+  compiled to WebAssembly that needs no browser or native binary and runs on Workers (#361,
+  #363, #372, #374, #376). `@junejs/pdf-font-noto-sans-tc`: Traditional Chinese PDFs with no
+  network call (#378).
+- Google Drive as a `provider` connection kind, and short-lived per-repo GitHub App tokens
+  via `@junejs/core/github` (#160, #241).
+- Slack and Crisp channels: identity seams, capabilities, native streaming, redelivery
+  dedup, `respondWhen`, and `diagnose()` preflight (#49–#53, #73, #112, #119, #127, #158,
+  #180, #185, #214).
+- The `agent/` directory compiles and auto-mounts on the edge: `june build` writes the
+  durable worker (#140, #143, #147).
+- Every page ships social and SEO tags, JSON-LD site identity and breadcrumbs, PNG icons and
+  a web manifest; `/llms.txt` is a curated index and the sitemap lists every page (#202,
+  #205, #209, #217, #231, #248). Discovery: the ARD catalog, an Agent Skills index, and
+  RFC 9727 api-catalog items (#236).
+- `june <verb>` runs an external `june-<verb>` when the verb isn't built in (#296).
+
+### Changed
+
+- **Upgrading from a `dev` prerelease:** `@junejs/server` goes from `1.0.0-dev.*` to
+  `0.2.0`. Replace a `^1.0.0-dev…` range with `^0.2.0`.
+- **`june dev` binds `127.0.0.1`.** Use `june dev --host` to listen on every interface.
+  Behind a tunnel, add its domain to `agent.allowedHosts` to reach `/mcp` and `/api` (#309).
+- **Optional and catch-all route segments** (`[[param]]`, `[...rest]`, `[[...rest]]`) must
+  be the last segment of a path (#320).
+- **A tool that throws no longer fails the turn**; the model sees the error. Throw
+  `FatalToolError` to keep the old behaviour (#282).
+- **A local tool that returns a Promise** without `async` fails the turn instead of
+  committing `{}`. Declare `mode: "remote"` for such tools (#304).
+- **`@junejs/core` is a peerDependency of `@junejs/server`.** npm 7 and later, bun and pnpm
+  install it for you (#99).
+
+### Removed
+
+- `@junejs/pdf/typst` and `typstRenderer`. Use `typstWasmRenderer()` from
+  `@junejs/pdf-typst-wasm` and drop the `@myriaddreamin/typst.ts` peers (#374).
+
+### Security
+
+- `/mcp` and `/api/<id>` validate `Origin` and `Host` against DNS rebinding, with
+  `agent.allowedOrigins` and `agent.allowedHosts` (#309).
+
+## [0.1.0] - 2026-07-10
+
+The first stable release of `@junejs/core` and `@junejs/server`, out of the `dev` prerelease
+line. The other packages kept their own versions until 0.2.0.
+
+### Added
+
+- A durable turn engine (log replay with step checkpoints) over three seams. The same
+  engine runs on the native SQLite host and on a Cloudflare Durable Object, one per session.
+- `agent/` directory discovery: instructions, tools (`defineAction`), skills, channels and
+  connections become an `AgentDefinition`, and `POST /message`, `/channels/*` and `/mcp`
+  are live.
+- `anthropic()` as the model, with an agent's instructions injected as the system prompt
+  per turn.
+- `httpChannel`, `slackChannel` and `crispChannel`, on Web standards, portable across native
+  and edge. `durableChannelSurface` mounts webhooks on the Worker and routes each turn into
+  the session Durable Object.
+- `defineMcpConnection` and `defineOpenapiConnection` wire an agent into an external MCP
+  server or OpenAPI service. Credentials resolve per call, server-side.
+- Ambient `db`, `kv` and `blob`, and app-defined services via `currentServices()`, declared
+  once with `defineServices` in `june.config.ts`.
+- Packages export built JS with `.d.ts` for Node, plus raw `src` for Bun and bundlers.
+
+Releases before 0.1.0 are recorded below in part: not every 0.0.x release has an entry, and
+the version in a heading is `@junejs/core`'s.
+
+## [0.0.38] - 2026-06-23
 
 ### Added
 
@@ -52,7 +303,7 @@ replace a `^1.0.0-dev…` range with `^0.2.0`.
   in JSX previously made a component look like it had a slot, triggering slot behaviour
   unexpectedly. Whitespace-only children are now ignored.
 
-## [0.0.37]
+## [0.0.37] - 2026-06-23
 
 ### Added
 
@@ -79,7 +330,7 @@ replace a `^1.0.0-dev…` range with `^0.2.0`.
   island or use a cross-island store. `client:only` + children is rejected (nothing
   is server-rendered to slot).
 
-## [0.0.36]
+## [0.0.36] - 2026-06-23
 
 Hardening of the jsx-runtime island model (0.0.35).
 
@@ -107,7 +358,7 @@ Hardening of the jsx-runtime island model (0.0.35).
   from the loader key → the island stays inert and warns. Keep the export name equal
   to the component's function name.
 
-## [0.0.35]
+## [0.0.35] - 2026-06-23
 
 The island layer's final form: a plain `"use client"` component used with a
 `client:*` directive at the call site — **no wrapper, no transform**. `<Counter
@@ -156,7 +407,7 @@ client:visible/>` just works.
   make a usage an island).
 - Set `"jsxImportSource": "@junejs/core"` in your `tsconfig.json`.
 
-## [0.0.34]
+## [0.0.34] - 2026-06-23
 
 Island v2 hardening — it can now fully replace the (now-removed) legacy `<Island>`.
 
@@ -186,7 +437,7 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
 - **`react-server-dom-webpack` is an optional peer dependency** — island-v2 apps
   no longer pull the RSC runtime they don't use.
 
-## [0.0.33]
+## [0.0.33] - 2026-06-22
 
 ### Changed
 
@@ -233,7 +484,7 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   island ships only the keys it uses via `pickMessages` + `clientTranslator`, so
   a page still ships zero message catalog. `@junejs/core` stays zero-dependency.
 
-## [0.0.25] — 2026-06-16
+## [0.0.25] - 2026-06-16
 
 ### Added
 
@@ -275,7 +526,7 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   when `<sub>` is a BCP-47-shaped tag (`de`, `fr`, `zh-TW` — not `images`,
   `drafts`, `assets`), so a misplaced folder no longer invents a ghost locale.
 
-## [0.0.24] — 2026-06-16
+## [0.0.24] - 2026-06-16
 
 ### Fixed
 
@@ -287,7 +538,7 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   injected reload client now closes its `EventSource` on `pagehide`, releasing
   the slot before the next page opens its own.
 
-## [0.0.23] — 2026-06-16
+## [0.0.23] - 2026-06-16
 
 ### Added
 
@@ -349,3 +600,21 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   load-bearing browser behaviors explicit: bfcache + `no-store`, View Transition
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
+
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/junebuild/june/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/junebuild/june/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/junebuild/june/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/junebuild/june/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/junebuild/june/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/junebuild/june/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/junebuild/june/compare/v0.0.49...v0.1.0
+[0.0.38]: https://github.com/junebuild/june/compare/v0.0.37...v0.0.38
+[0.0.37]: https://github.com/junebuild/june/compare/v0.0.36...v0.0.37
+[0.0.36]: https://github.com/junebuild/june/compare/v0.0.35...v0.0.36
+[0.0.35]: https://github.com/junebuild/june/compare/v0.0.34...v0.0.35
+[0.0.34]: https://github.com/junebuild/june/compare/v0.0.33...v0.0.34
+[0.0.33]: https://github.com/junebuild/june/compare/v0.0.32...v0.0.33
+[0.0.25]: https://github.com/junebuild/june/compare/v0.0.24...v0.0.25
+[0.0.24]: https://github.com/junebuild/june/compare/v0.0.23...v0.0.24
+[0.0.23]: https://github.com/junebuild/june/compare/v0.0.22...v0.0.23
