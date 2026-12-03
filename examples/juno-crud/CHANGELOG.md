@@ -1,5 +1,14 @@
 # @june-examples/juno-crud
 
+## 0.0.11
+
+### Patch Changes
+
+- Updated dependencies [[`0e7532d`](https://github.com/junebuild/june/commit/0e7532d1d01f27c2a0a435b19eb4fd60e6d908ab)]:
+  - @junejs/core@0.2.6
+  - @junejs/db@0.2.6
+  - @junejs/juno@0.2.6
+
 ## 0.0.10
 
 ### Patch Changes
