@@ -13,6 +13,7 @@ import {
   localeDir,
   localeHref,
   localePageHref,
+  localePageHrefs,
   matchPinnedLocale,
   negotiateLocale,
   parseAcceptLanguage,
@@ -332,6 +333,85 @@ describe("localePageHref: the URL that names a page", () => {
     expect(href(["en", "ja"])).toBe("/en/post");
     expect(href()).toBe("/post"); // unset: the path that negotiates, as before
     expect(localePageHref(prefixed, "/", { only: ["ja"] })).toBe("/ja"); // a locale home
+  });
+});
+
+// Every URL a page has on this host: its sitemap entries (#417).
+describe("localePageHrefs: the URLs a sitemap submits for a page", () => {
+  const at = (only?: false | string[], currentHost = "example.com") =>
+    localePageHrefs(i18n, "/about", { currentHost, only });
+
+  test("one per locale the page exists in, on this host; localePageHref's first", () => {
+    expect(at()).toEqual(["/about", "/de/about"]); // fr, ja, zh-TW live on their own domains
+    expect(at(["de", "en"])).toEqual(["/about", "/de/about"]);
+    expect(at(["de", "fr"])).toEqual(["/de/about"]);
+    expect(at()[0]).toBe(localePageHref(i18n, "/about", { currentHost: "example.com" }));
+  });
+
+  test("on a locale's own domain, only that domain's locales", () => {
+    expect(at(undefined, "example.fr")).toEqual(["/about"]);
+    expect(at(undefined, "example.com.tw")).toEqual(["/about", "/tw/about"]); // the bare path, and zh-TW's own
+    expect(at(["zh-TW", "fr"], "example.com.tw")).toEqual(["/tw/about"]);
+  });
+
+  test("with no URL on this host, the one localePageHref falls back to", () => {
+    expect(at(["ja", "fr"])).toEqual(["https://example.fr/about"]);
+  });
+
+  test("no locale links asked for, or no name the table has: the page's own path", () => {
+    expect(at(false)).toEqual(["/about"]);
+    expect(at([])).toEqual(["/about"]);
+    expect(at(["ko"])).toEqual(["/about"]);
+  });
+
+  test("every locale under a prefix: each locale's URL; an unnarrowed page keeps the bare path too", () => {
+    const prefixed: I18nConfig = {
+      defaultLocale: "zh-TW",
+      locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+    };
+    const hrefs = (only?: string[]) => localePageHrefs(prefixed, "/post", { currentHost: "example.com", only });
+    expect(hrefs(["zh-TW", "en", "ja"])).toEqual(["/zh-tw/post", "/en/post", "/ja/post"]);
+    expect(hrefs(["ja", "en"])).toEqual(["/en/post", "/ja/post"]);
+    expect(hrefs()).toEqual(["/post", "/zh-tw/post", "/en/post", "/ja/post"]);
+    expect(localePageHrefs(prefixed, "/", { only: ["ja", "en"] })).toEqual(["/en", "/ja"]); // locale homes
+  });
+
+  // The route "/en" beside a locale at "/en": its bare path is the English home.
+  test("a path the resolver reads as another page is never this page's URL", () => {
+    const prefixed: I18nConfig = {
+      defaultLocale: "zh-TW",
+      locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+    };
+    const hrefs = (only?: false | string[], pinnedOnly?: boolean) =>
+      localePageHrefs(prefixed, "/en", { currentHost: "example.com", only, pinnedOnly });
+    expect(matchPinnedLocale(prefixed, "example.com", "/en")).toEqual({ locale: "en", pathname: "/", pinned: true });
+    expect(hrefs()).toEqual(["/zh-tw/en", "/en/en", "/ja/en"]); // no "/en": that is the home
+    expect(hrefs(undefined, true)).toEqual(["/zh-tw/en", "/en/en", "/ja/en"]);
+    expect(hrefs(["ja"])).toEqual(["/ja/en"]);
+    expect(hrefs(false)).toEqual(["/zh-tw/en", "/en/en", "/ja/en"]); // its one URL was the home's
+    // every path returned strips back to the route
+    for (const h of hrefs()) expect(matchPinnedLocale(prefixed, "example.com", h)?.pathname).toBe("/en");
+  });
+
+  // A static() build writes a page at its locale URLs and nowhere else.
+  test("pinnedOnly: a path that pins no locale is left out; the page stays listed where its files are", () => {
+    const prefixed: I18nConfig = {
+      defaultLocale: "zh-TW",
+      locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+    };
+    const hrefs = (only?: false | string[]) =>
+      localePageHrefs(prefixed, "/post", { currentHost: "example.com", only, pinnedOnly: true });
+    expect(hrefs()).toEqual(["/zh-tw/post", "/en/post", "/ja/post"]); // no bare "/post"
+    expect(hrefs(["ja", "en"])).toEqual(["/en/post", "/ja/post"]); // already locale URLs
+    expect(hrefs(false)).toEqual(["/zh-tw/post", "/en/post", "/ja/post"]); // not dropped: its files
+    // an unprefixed default locale owns the bare path: nothing to leave out
+    expect(localePageHrefs(i18n, "/about", { currentHost: "example.com", pinnedOnly: true })).toEqual([
+      "/about",
+      "/de/about",
+    ]);
+    expect(localePageHrefs(i18n, "/about", { currentHost: "example.com", only: false, pinnedOnly: true })).toEqual([
+      "/about",
+    ]);
   });
 });
 

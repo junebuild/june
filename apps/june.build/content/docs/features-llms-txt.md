@@ -123,7 +123,8 @@ list of those pages. A `static()` build still lists them through
 `staticPaths` stays a build-time hook, so a crawler fetching `/sitemap.xml`
 never triggers it. The one exception is the `static()` target, which already
 runs `staticPaths` to prerender. Its prerendered sitemap lists those pages too,
-except with i18n, where they arrive locale-prefixed.
+except with i18n, where they arrive locale-prefixed. There they add no page;
+they decide which locale URLs of a listed page are in the sitemap (below).
 
 An entry's `lastModified` becomes that page's `<lastmod>`: a `"2026-09-27"`
 string, a full ISO timestamp, or a `Date` (a YAML `date:` field works as-is).
@@ -139,8 +140,29 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-With `i18n`, each page lists an `hreflang` link for every locale in the
-table. A page that exists in only some locales narrows that list the way it
+With `i18n`, a page is one `<url>` per locale: each locale's URL of the page
+is a `<loc>` of its own, and every one of them carries the same `hreflang`
+links, one for each locale in the table. This is the form Google documents for
+localized pages in a sitemap.
+
+```xml
+<url>
+  <loc>https://example.com/about</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://example.com/about"/>
+  <xhtml:link rel="alternate" hreflang="de" href="https://example.com/de/about"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://example.com/about"/>
+</url>
+<url>
+  <loc>https://example.com/de/about</loc>
+  <!-- the same three links -->
+</url>
+```
+
+A locale on its own domain is linked from every entry but is not a `<loc>`
+here: that domain serves its own sitemap, and crawlers ignore a `<loc>` outside
+the sitemap's host.
+
+A page that exists in only some locales narrows both lists the way it
 narrows its `<head>` (see
 [Which locales a page is in](/docs/features-og-image#which-locales-a-page-is-in)).
 A static route's static `metadata.alternates` applies to its sitemap entry as
@@ -155,16 +177,30 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-A narrowed page has one URL, and both files use it: the sitemap's `<loc>` and
-the page's `llms.txt` link. It is always a URL the page listed. It stays the
-page's own path when that is one of them. Otherwise it is the default locale's
-URL when that locale is listed, else the first listed locale's, looking on the
-site's own host before any other domain. That covers a list without the
-default locale, whose default-locale URL has no page, and a table where every
-locale has a path prefix, where the bare path negotiates a locale the page may
-not be in (`alternates: ["en"]` gives `/en/page`, linked as `/en/page.md`). A
-page in every locale keeps its path as before. `llms.txt` stays
-single-language: one link per entry.
+A narrowed page gets a `<url>` for each locale it listed, and no other.
+`llms.txt` stays single-language, one link per entry, so it links the page at
+one of those URLs, the one the sitemap lists first. It is always a URL the
+page listed. It stays the page's own path when that is one of them. Otherwise
+it is the default locale's URL when that locale is listed, else the first
+listed locale's, looking on the site's own host before any other domain. That
+covers a list without the default locale, whose default-locale URL has no
+page, and a table where every locale has a path prefix, where the bare path
+negotiates a locale the page may not be in (`alternates: ["en"]` gives
+`/en/page`, linked as `/en/page.md`).
+
+A page that named no locales is in every one. `llms.txt` links it at its own
+path, and so does the sitemap's first entry for it. Where every locale has a
+path prefix, that path is no locale's URL, so the sitemap lists it beside the
+locale URLs. A `static()` build leaves it out: it writes a page's files at
+the locale URLs only, and its sitemap lists exactly those.
+
+A `static()` build's sitemap names files, so a dynamic route's pages are held
+to what its `staticPaths` wrote. A static route is prerendered in every
+locale. A dynamic route is prerendered at the paths `staticPaths` returns and
+no others, so a page listed by `llms` appears at the locale URLs among them:
+with `staticPaths` returning `/post` only, `/de/post` is not a file and is not
+listed, and a listed page with no file at all is left out. On a server every
+locale URL of the page answers, and all of them are listed.
 
 Every URL listed this way answers every reader, whatever language they ask
 for. With an unprefixed default locale, the bare path is that locale's URL and
@@ -190,9 +226,10 @@ export const llms = (): LlmsEntry[] =>
 ```
 
 `llms.txt` links each of those as written. The sitemap reads a path under a
-locale's prefix as that locale's URL of the page, so these entries make one
-`<url>` per page, never a second prefix on top. Its `hreflang` links are the
-locales the entries listed, unless one of them sets `alternates`.
+locale's prefix as that locale's URL of the page, so these entries are one
+page, never a second prefix on top. Its `<url>` entries and their `hreflang`
+links are the locales the entries listed, unless one of them sets
+`alternates`.
 
 - A bare path listed beside them counts as the default locale's URL when the
   default has no prefix. On its own it still means every locale, so a page
@@ -201,7 +238,8 @@ locales the entries listed, unless one of them sets `alternates`.
   domain is listed by `alternates`, not by path.
 - A page whose own path starts with a locale's prefix (the slug `en` beside a
   locale at `/en`) is listed by a locale URL, `/en/en`. Bare, it reads as the
-  locale's home.
+  locale's home, so the sitemap never lists it at that path: a route named
+  `/en` appears at `/en/en` and `/de/en`.
 
 ## The generated skill and the catalog
 

@@ -832,6 +832,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
               staticPaths: cfg.staticBuild === true,
             }),
             cfg.i18n,
+            { staticBuild: cfg.staticBuild === true },
           ),
           "application/xml; charset=utf-8",
         );

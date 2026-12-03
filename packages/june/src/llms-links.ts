@@ -13,9 +13,10 @@
 //     the function that strips the prefix off an inbound request. llms.txt links
 //     it as written; the sitemap files it under its route path and never
 //     prefixes it a second time. Any other path is a route path.
-//   • pageLocales: which locales each page exists in, one answer per page. A
-//     page that narrowed them is named by the one URL localePageHref picks, in
-//     the sitemap's <loc> and in its llms.txt link alike.
+//   • pageLocales: which locales each page exists in, one answer per page. The
+//     sitemap lists the page once per locale URL (localePageHrefs, #417);
+//     llms.txt, single-language, links a page that narrowed its locales at the
+//     first of those URLs (localePageHref).
 // The cost of reading a prefix as a locale: a route path whose first segment IS
 // a locale's prefix (a page with the slug "en" beside a locale at "/en") can no
 // longer be listed by that bare path. It is listed by a locale URL ("/en/en").
@@ -203,11 +204,13 @@ export async function collectLlmsLinks(
 // route listed (its URL is known without entries); on a dynamic route it leaves
 // no entries, so its pages drop out of the runtime sitemap too.
 // `staticPaths` join in only when opts.staticPaths is set — the static() build's
-// prerender, the one place the route contract runs them. Even then they're
-// skipped under i18n, where they arrive as every locale × page: an i18n app's
-// sitemap is still its `llms` entries' to list.
+// prerender, the one place the route contract runs them. Even then they add no
+// page under i18n, where they arrive as every locale × page: an i18n app's
+// sitemap is still its `llms` entries' to list. There they say which of a
+// listed page's locale URLs became files (SitemapPage.prerendered).
 // Each page is filed under its route path (locate) with the locales it exists in
-// (pageLocales); sitemapXml derives the <loc> and hreflang links from those.
+// (pageLocales); sitemapXml derives its <url> entries, one per locale URL, and
+// their hreflang links from those.
 // `opts.host` is the sitemap's own host.
 export async function collectSitemapPages(
   routes: string[],
@@ -217,6 +220,7 @@ export async function collectSitemapPages(
   const site: Site = { i18n: opts.i18n, host: opts.host };
   const listed = await listRoutes(routes, resolve);
   const pages = new Map<string, SitemapPage>();
+  const written = new Map<string, string[]>(); // static build + i18n: page → its prerendered paths
   const add = (key: string, lastModified?: string | Date) => {
     const page = pages.get(key) ?? { path: key };
     pages.set(key, page);
@@ -231,16 +235,34 @@ export async function collectSitemapPages(
       for (const e of ownEntries(site, route, entries)) add(trim(route), e.lastModified);
       continue;
     }
-    for (const e of entries) if (e.path) add(locate(site, e.path).key, e.lastModified);
-    if (opts.staticPaths && !opts.i18n && def.staticPaths) {
-      const sp = typeof def.staticPaths === "function" ? await def.staticPaths() : def.staticPaths;
-      for (const p of sp) add(trim(p));
+    const keys: string[] = [];
+    for (const e of entries) {
+      if (!e.path) continue;
+      const key = locate(site, e.path).key;
+      keys.push(key);
+      add(key, e.lastModified);
     }
+    if (!opts.staticPaths || !def.staticPaths) continue;
+    const sp = typeof def.staticPaths === "function" ? await def.staticPaths() : def.staticPaths;
+    if (!opts.i18n) {
+      for (const p of sp) add(trim(p));
+      continue;
+    }
+    // Under i18n they add no page, but they say which of a listed page's locale
+    // URLs the build wrote: a dynamic route's files are these paths, verbatim.
+    // Every page the route listed is held to them, one with no file included.
+    for (const key of keys) if (!written.has(key)) written.set(key, []);
+    for (const p of sp) written.get(locate(site, p).key)?.push(trim(p));
   }
   const words = pageLocales(listed, site);
+  // A static route wins its URL and is prerendered in every locale: never held
+  // to a dynamic route's staticPaths.
+  const statics = new Set(listed.filter((l) => !l.dynamic).map((l) => trim(l.route)));
   for (const page of pages.values()) {
     const alternates = words.get(page.path);
     if (alternates !== undefined) page.alternates = alternates;
+    const files = statics.has(page.path) ? undefined : written.get(page.path);
+    if (files) page.prerendered = files;
   }
   return [...pages.values()];
 }

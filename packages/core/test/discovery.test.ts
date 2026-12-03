@@ -15,6 +15,7 @@ import {
   MCP_SERVER_CARD_TYPE,
   mcpServerCard,
   robotsTxt,
+  type SitemapPage,
   sitemapXml,
 } from "@junejs/core/discovery";
 
@@ -209,6 +210,7 @@ describe("sitemapXml()", () => {
     });
     expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
     expect(xml).toContain(`<loc>${ORIGIN}/about</loc>`);
+    expect(xml).toContain(`<loc>${ORIGIN}/de/about</loc>`);
     expect(xml).toContain(`<xhtml:link rel="alternate" hreflang="de" href="${ORIGIN}/de/about"/>`);
     // a cross-origin locale stays absolute on its own host
     expect(xml).toContain('<xhtml:link rel="alternate" hreflang="fr" href="https://example.fr/about"/>');
@@ -256,9 +258,55 @@ describe("sitemapXml()", () => {
     expect(urlOf(xml, "/none")).toEqual(["<url>", `<loc>${ORIGIN}/none</loc>`]);
   });
 
+  // #417: a sitemap submits URLs. One <url> per page left every other locale's
+  // URL in the file only as an alternate of the one that was listed.
+  test("with i18n, a page is one <url> per locale URL, each with the same hreflang links", () => {
+    const i18n = {
+      defaultLocale: "zh-TW",
+      locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" }, ja: { path: "/ja" } },
+    };
+    const xml = sitemapXml(
+      ORIGIN,
+      [
+        { path: "/post", alternates: ["zh-TW", "en", "ja"], lastModified: "2026-12-01" },
+        { path: "/abroad", alternates: ["ja", "en"] }, // table order, not the list's
+        { path: "/none", alternates: false },
+      ],
+      i18n,
+    );
+    const urls = xml
+      .split("</url>")
+      .slice(0, -1)
+      .map((u) => u.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<?xml") && !l.startsWith("<urlset") && l !== "<url>"));
+    const postLinks = [
+      `<xhtml:link rel="alternate" hreflang="zh-TW" href="${ORIGIN}/zh-tw/post"/>`,
+      `<xhtml:link rel="alternate" hreflang="en" href="${ORIGIN}/en/post"/>`,
+      `<xhtml:link rel="alternate" hreflang="ja" href="${ORIGIN}/ja/post"/>`,
+      `<xhtml:link rel="alternate" hreflang="x-default" href="${ORIGIN}/zh-tw/post"/>`,
+    ];
+    const abroadLinks = [
+      `<xhtml:link rel="alternate" hreflang="en" href="${ORIGIN}/en/abroad"/>`,
+      `<xhtml:link rel="alternate" hreflang="ja" href="${ORIGIN}/ja/abroad"/>`,
+    ];
+    expect(urls).toEqual([
+      // the default locale's URL first, then the table's order; the date rides on each
+      [`<loc>${ORIGIN}/zh-tw/post</loc>`, "<lastmod>2026-12-01</lastmod>", ...postLinks],
+      [`<loc>${ORIGIN}/en/post</loc>`, "<lastmod>2026-12-01</lastmod>", ...postLinks],
+      [`<loc>${ORIGIN}/ja/post</loc>`, "<lastmod>2026-12-01</lastmod>", ...postLinks],
+      [`<loc>${ORIGIN}/en/abroad</loc>`, ...abroadLinks],
+      [`<loc>${ORIGIN}/ja/abroad</loc>`, ...abroadLinks],
+      // no locale links asked for: the one URL it is
+      [`<loc>${ORIGIN}/none</loc>`],
+    ]);
+    // every URL the file names is a <loc>
+    const named = new Set([...xml.matchAll(/href="([^"]+)"/g)].map((m) => m[1]));
+    const locs = new Set([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]));
+    expect([...named].filter((u) => !locs.has(u))).toEqual([]);
+  });
+
   // A prefixed default locale lives at /en/…; the bare path negotiates a locale,
   // which for a narrowed page can be one it doesn't exist in.
-  test("with a prefixed default locale, a narrowed page's <loc> is a locale URL, never the negotiating bare path", () => {
+  test("with a prefixed default locale, a narrowed page's <loc>s are locale URLs, never the negotiating bare path", () => {
     const i18n = {
       defaultLocale: "en",
       prefixDefaultLocale: true,
@@ -267,10 +315,28 @@ describe("sitemapXml()", () => {
     const locs = (pages: Array<string | { path: string; alternates?: false | string[] }>) =>
       [...sitemapXml(ORIGIN, pages, i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     expect(locs([{ path: "/page", alternates: ["en"] }])).toEqual([`${ORIGIN}/en/page`]);
-    expect(locs([{ path: "/page", alternates: ["en", "de"] }])).toEqual([`${ORIGIN}/en/page`]);
+    expect(locs([{ path: "/page", alternates: ["en", "de"] }])).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
     expect(locs([{ path: "/page", alternates: ["de"] }])).toEqual([`${ORIGIN}/de/page`]);
-    // a page in every locale keeps the bare path: whatever it negotiates exists
-    expect(locs(["/page"])).toEqual([`${ORIGIN}/page`]);
+    // a page in every locale keeps the bare path it was listed at (whatever it
+    // negotiates exists), beside each locale's URL
+    expect(locs(["/page"])).toEqual([`${ORIGIN}/page`, `${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
+    // a static build wrote no file at the bare path: listing it would list a 404
+    const built = (page: SitemapPage) =>
+      [...sitemapXml(ORIGIN, [page], i18n, { staticBuild: true }).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(built({ path: "/page" })).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
+    // a dynamic route's page is held to the paths its staticPaths wrote
+    expect(built({ path: "/page", prerendered: ["/de/page"] })).toEqual([`${ORIGIN}/de/page`]);
+    expect(built({ path: "/page", prerendered: [] })).toEqual([]); // no file, no entry
+  });
+
+  test("with an unprefixed default locale, the bare path is that locale's <url>: no extra entry", () => {
+    const i18n = { defaultLocale: "en", locales: { en: {}, de: { path: "/de" }, fr: { domain: "example.fr" } } };
+    const locs = (origin: string, pages: Array<string | { path: string; alternates?: false | string[] }>) =>
+      [...sitemapXml(origin, pages, i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    // fr is example.fr's sitemap's to list: a <loc> outside this host is ignored
+    expect(locs(ORIGIN, ["/page"])).toEqual([`${ORIGIN}/page`, `${ORIGIN}/de/page`]);
+    expect(locs(ORIGIN, [{ path: "/page", alternates: ["fr", "de"] }])).toEqual([`${ORIGIN}/de/page`]);
+    expect(locs("https://example.fr", ["/page"])).toEqual(["https://example.fr/page"]);
   });
 
   // Each locale domain serves its own sitemap; a <loc> on another host is one
