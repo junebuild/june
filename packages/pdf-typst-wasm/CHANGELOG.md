@@ -1,5 +1,12 @@
 # @junejs/pdf-typst-wasm
 
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/pdf@0.2.5
+
 ## 0.2.4
 
 ### Patch Changes
