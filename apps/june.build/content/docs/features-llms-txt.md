@@ -166,12 +166,13 @@ not be in (`alternates: ["en"]` gives `/en/page`, linked as `/en/page.md`). A
 page in every locale keeps its path as before. `llms.txt` stays
 single-language: one link per entry.
 
-One table leaves a locale without such a URL. With an unprefixed default
-locale, that locale's only address is the bare path, and a bare path still
-negotiates for a reader who asks for another configured language. A page
-narrowed to the default locale is listed at that path and answers 404 for
-that reader. Set `prefixDefaultLocale`, or give every locale a `path`, and
-each locale has a URL that pins it.
+Every URL listed this way answers every reader, whatever language they ask
+for. With an unprefixed default locale, the bare path is that locale's URL and
+always serves it: a page narrowed to the default locale is listed at its bare
+path and renders there for a reader whose browser prefers another configured
+language. A bare path negotiates a language only where no locale owns it,
+which is a table whose default locale has a prefix (`prefixDefaultLocale`, or
+a `path` of its own).
 
 A dynamic route can instead list a page once per locale, each `path` already
 under its locale's prefix:
