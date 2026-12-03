@@ -131,7 +131,10 @@ export type RouteDefinition<TData = unknown> = {
 // sections, each with a one-line description, and an "Optional" section for links
 // an agent can skip when context is short. June fills this from the routes:
 //   • path        the page's pathname. Required for a dynamic route (list each real
-//                 page); defaults to the route's own path for a static one.
+//                 page); defaults to the route's own path for a static one. With
+//                 i18n it is a route path ("/post"), or one locale's URL of the
+//                 page ("/en/post", under that locale's path prefix): linked as
+//                 written, and filed in the sitemap under its route path (#412).
 //   • title       link text. Default: the route's static metadata title, else the path.
 //   • description one line after the link. Default: static metadata description.
 //   • section     the H2 it's grouped under. Default: "Pages".
@@ -142,7 +145,10 @@ export type RouteDefinition<TData = unknown> = {
 //   • alternates  the i18n locales the page exists in → its sitemap hreflang links
 //                 (see Metadata.alternates, which says the same for the page's
 //                 <head>). Absent → a static route's static metadata.alternates,
-//                 else every locale. Not part of llms.txt, which is single-language.
+//                 else the locales whose URLs the route's entries list, else
+//                 every locale. llms.txt stays single-language, but a narrowed
+//                 page is linked at a URL it listed, the sitemap's <loc>
+//                 (localePageHref), never at a path that negotiates a locale.
 // The same entries enumerate a dynamic route's pages for /sitemap.xml (at
 // runtime the only source: staticPaths stay build-only). So `llms = false`
 // keeps a STATIC route in the sitemap, but on a DYNAMIC route drops its pages
