@@ -166,8 +166,15 @@ not be in (`alternates: ["en"]` gives `/en/page`, linked as `/en/page.md`). A
 page in every locale keeps its path as before. `llms.txt` stays
 single-language: one link per entry.
 
-A route can instead list a page once per locale, each `path` already under
-its locale's prefix:
+One table leaves a locale without such a URL. With an unprefixed default
+locale, that locale's only address is the bare path, and a bare path still
+negotiates for a reader who asks for another configured language. A page
+narrowed to the default locale is listed at that path and answers 404 for
+that reader. Set `prefixDefaultLocale`, or give every locale a `path`, and
+each locale has a URL that pins it.
+
+A dynamic route can instead list a page once per locale, each `path` already
+under its locale's prefix:
 
 ```ts
 // i18n.locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" } }
@@ -184,10 +191,16 @@ export const llms = (): LlmsEntry[] =>
 `llms.txt` links each of those as written. The sitemap reads a path under a
 locale's prefix as that locale's URL of the page, so these entries make one
 `<url>` per page, never a second prefix on top. Its `hreflang` links are the
-locales the entries listed, unless one of them sets `alternates`. A bare path
-listed beside them counts as the default locale's URL when the default has no
-prefix. A prefix is recognised on the host that serves it, so a locale on its
-own domain is listed by `alternates`, not by path.
+locales the entries listed, unless one of them sets `alternates`.
+
+- A bare path listed beside them counts as the default locale's URL when the
+  default has no prefix. On its own it still means every locale, so a page
+  that exists only in an unprefixed default locale says so with `alternates`.
+- A prefix is recognised on the host that serves it, so a locale on its own
+  domain is listed by `alternates`, not by path.
+- A page whose own path starts with a locale's prefix (the slug `en` beside a
+  locale at `/en`) is listed by a locale URL, `/en/en`. Bare, it reads as the
+  locale's home.
 
 ## The generated skill and the catalog
 
