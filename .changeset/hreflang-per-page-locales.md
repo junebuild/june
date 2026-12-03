@@ -22,4 +22,4 @@ The sitemap follows the same field. A static route's static `metadata.alternates
 export const llms = () => posts.map((p) => ({ path: `/blog/${p.slug}`, alternates: p.locales }));
 ```
 
-When that list leaves out the default locale, the entry's `<loc>` is the first listed locale's URL. Nothing changes for an app that sets neither field.
+A narrowed entry's `<loc>` is always a URL the page listed: its own path when that is one of them, otherwise the default locale's URL when that locale is listed, else the first listed locale's. So a list without the default locale no longer leaves a `<loc>` with no page, and with `prefixDefaultLocale` a narrowed page gets `/en/page` instead of the bare path that negotiates a locale. Nothing changes for an app that sets neither field.

@@ -155,9 +155,14 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-When the list leaves out the default locale, the entry's `<loc>` is the URL of
-the first locale listed, since the default-locale URL has no page.
-`alternates` changes nothing in `llms.txt`, which stays single-language.
+A narrowed entry's `<loc>` is always a URL the page listed. It stays the
+page's own path when that is one of them. Otherwise it is the default locale's
+URL when that locale is listed, else the first listed locale's. That covers a
+list without the default locale, whose default-locale URL has no page, and
+`prefixDefaultLocale`, where the bare path negotiates a locale the page may
+not be in (`alternates: ["en"]` gives `/en/page`). A page in every locale
+keeps its path as before. `alternates` changes nothing in `llms.txt`, which
+stays single-language.
 
 ## The generated skill and the catalog
 
