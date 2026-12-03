@@ -139,8 +139,29 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-With `i18n`, each page lists an `hreflang` link for every locale in the
-table. A page that exists in only some locales narrows that list the way it
+With `i18n`, a page is one `<url>` per locale: each locale's URL of the page
+is a `<loc>` of its own, and every one of them carries the same `hreflang`
+links, one for each locale in the table. This is the form Google documents for
+localized pages in a sitemap.
+
+```xml
+<url>
+  <loc>https://example.com/about</loc>
+  <xhtml:link rel="alternate" hreflang="en" href="https://example.com/about"/>
+  <xhtml:link rel="alternate" hreflang="de" href="https://example.com/de/about"/>
+  <xhtml:link rel="alternate" hreflang="x-default" href="https://example.com/about"/>
+</url>
+<url>
+  <loc>https://example.com/de/about</loc>
+  <!-- the same three links -->
+</url>
+```
+
+A locale on its own domain is linked from every entry but is not a `<loc>`
+here: that domain serves its own sitemap, and crawlers ignore a `<loc>` outside
+the sitemap's host.
+
+A page that exists in only some locales narrows both lists the way it
 narrows its `<head>` (see
 [Which locales a page is in](/docs/features-og-image#which-locales-a-page-is-in)).
 A static route's static `metadata.alternates` applies to its sitemap entry as
@@ -155,16 +176,22 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-A narrowed page has one URL, and both files use it: the sitemap's `<loc>` and
-the page's `llms.txt` link. It is always a URL the page listed. It stays the
-page's own path when that is one of them. Otherwise it is the default locale's
-URL when that locale is listed, else the first listed locale's, looking on the
-site's own host before any other domain. That covers a list without the
-default locale, whose default-locale URL has no page, and a table where every
-locale has a path prefix, where the bare path negotiates a locale the page may
-not be in (`alternates: ["en"]` gives `/en/page`, linked as `/en/page.md`). A
-page in every locale keeps its path as before. `llms.txt` stays
-single-language: one link per entry.
+A narrowed page gets a `<url>` for each locale it listed, and no other.
+`llms.txt` stays single-language, one link per entry, so it links the page at
+one of those URLs, the one the sitemap lists first. It is always a URL the
+page listed. It stays the page's own path when that is one of them. Otherwise
+it is the default locale's URL when that locale is listed, else the first
+listed locale's, looking on the site's own host before any other domain. That
+covers a list without the default locale, whose default-locale URL has no
+page, and a table where every locale has a path prefix, where the bare path
+negotiates a locale the page may not be in (`alternates: ["en"]` gives
+`/en/page`, linked as `/en/page.md`).
+
+A page that named no locales is in every one. `llms.txt` links it at its own
+path, and so does the sitemap's first entry for it. Where every locale has a
+path prefix, that path is no locale's URL, so the sitemap lists it beside the
+locale URLs. A `static()` build leaves it out: it writes a page's files at
+the locale URLs only, and its sitemap lists exactly those.
 
 Every URL listed this way answers every reader, whatever language they ask
 for. With an unprefixed default locale, the bare path is that locale's URL and
@@ -190,9 +217,10 @@ export const llms = (): LlmsEntry[] =>
 ```
 
 `llms.txt` links each of those as written. The sitemap reads a path under a
-locale's prefix as that locale's URL of the page, so these entries make one
-`<url>` per page, never a second prefix on top. Its `hreflang` links are the
-locales the entries listed, unless one of them sets `alternates`.
+locale's prefix as that locale's URL of the page, so these entries are one
+page, never a second prefix on top. Its `<url>` entries and their `hreflang`
+links are the locales the entries listed, unless one of them sets
+`alternates`.
 
 - A bare path listed beside them counts as the default locale's URL when the
   default has no prefix. On its own it still means every locale, so a page
