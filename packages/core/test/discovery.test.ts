@@ -15,6 +15,7 @@ import {
   MCP_SERVER_CARD_TYPE,
   mcpServerCard,
   robotsTxt,
+  type SitemapPage,
   sitemapXml,
 } from "@junejs/core/discovery";
 
@@ -320,8 +321,12 @@ describe("sitemapXml()", () => {
     // negotiates exists), beside each locale's URL
     expect(locs(["/page"])).toEqual([`${ORIGIN}/page`, `${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
     // a static build wrote no file at the bare path: listing it would list a 404
-    const built = [...sitemapXml(ORIGIN, ["/page"], i18n, { staticBuild: true }).matchAll(/<loc>([^<]+)<\/loc>/g)];
-    expect(built.map((m) => m[1])).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
+    const built = (page: SitemapPage) =>
+      [...sitemapXml(ORIGIN, [page], i18n, { staticBuild: true }).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(built({ path: "/page" })).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
+    // a dynamic route's page is held to the paths its staticPaths wrote
+    expect(built({ path: "/page", prerendered: ["/de/page"] })).toEqual([`${ORIGIN}/de/page`]);
+    expect(built({ path: "/page", prerendered: [] })).toEqual([]); // no file, no entry
   });
 
   test("with an unprefixed default locale, the bare path is that locale's <url>: no extra entry", () => {

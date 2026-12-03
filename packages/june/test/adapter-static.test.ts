@@ -243,7 +243,7 @@ describe("staticSite() — the sitemap lists each locale's URL of a page, and on
   afterAll(async () => {
     for (const d of dirs) await rm(d, { recursive: true, force: true });
   });
-  const build = async (locales: string) => {
+  const build = async (locales: string, more: Record<string, string> = {}) => {
     const root = await mkdtemp(join(PKG_DIR, ".tmp-static-locs-"));
     const outDir = await mkdtemp(join(tmpdir(), "june-static-locs-"));
     dirs.push(root, outDir);
@@ -253,6 +253,7 @@ describe("staticSite() — the sitemap lists each locale's URL of a page, and on
         `i18n: { defaultLocale: "en", locales: ${locales} }, deploy: { target: "static" } };\n`,
       "app/page.tsx": "export default function Home(){return <main>home</main>;}\n",
       "app/about/page.tsx": "export default function About(){return <main>about</main>;}\n",
+      ...more,
     };
     for (const [rel, body] of Object.entries(files)) {
       await mkdir(dirname(join(root, rel)), { recursive: true });
@@ -277,6 +278,38 @@ describe("staticSite() — the sitemap lists each locale's URL of a page, and on
     expect(locs.sort()).toEqual(["/de", "/de/about", "/en", "/en/about"]);
     expect(locs.sort()).toEqual([...prerendered].sort());
     expect(missing).toEqual([]);
+  });
+
+  // A dynamic route's files are the paths its staticPaths listed, verbatim. A
+  // page it lists for every locale but prerenders in some is a file in those.
+  const post = (staticPaths: string[]) => ({
+    "app/posts/[slug]/page.tsx":
+      "export default function P(){return <main>post</main>;}\n" +
+      "export const llms = () => [{ path: '/posts/a' }, { path: '/posts/b' }];\n" +
+      `export const staticPaths = ${JSON.stringify(staticPaths)};\n`,
+  });
+
+  test("a dynamic page prerendered in some locales is listed at those URLs only", async () => {
+    const { locs, missing } = await build(`{ en: {}, de: { path: "/de" } }`, post(["/posts/a", "/de/posts/a", "/posts/b"]));
+    expect(missing).toEqual([]);
+    expect(locs.filter((p) => p.includes("/posts/")).sort()).toEqual(["/de/posts/a", "/posts/a", "/posts/b"]);
+  });
+
+  test("the same where every locale has a prefix; a listed page with no file is left out", async () => {
+    const { locs, missing } = await build(`{ en: { path: "/en" }, de: { path: "/de" } }`, post(["/en/posts/a"]));
+    expect(missing).toEqual([]);
+    expect(locs.filter((p) => p.includes("/posts/"))).toEqual(["/en/posts/a"]);
+  });
+
+  // A route whose own path is a locale's prefix: the bare "/en" is the English
+  // home's URL, never this page's.
+  test("a route named like a locale's prefix is listed at its locale URLs, not at the locale's home", async () => {
+    const { locs, missing } = await build(`{ en: { path: "/en" }, de: { path: "/de" } }`, {
+      "app/en/page.tsx": "export default function E(){return <main>the page called en</main>;}\n",
+    });
+    expect(missing).toEqual([]);
+    expect(locs.sort()).toEqual(["/de", "/de/about", "/de/en", "/en", "/en/about", "/en/en"]);
+    expect(new Set(locs).size).toBe(locs.length); // "/en" once: the home's
   });
 });
 

@@ -167,7 +167,15 @@ export function robotsTxt(origin: string, opts: { catalogs?: boolean } = {}) {
 // last changed. A bare string is a page with no known date. `alternates` is the
 // page's own say over its hreflang links under i18n (Metadata.alternates): the
 // locales it exists in, or `false` for none; absent → every locale.
-export type SitemapPage = { path: string; lastModified?: string | Date; alternates?: false | string[] };
+// `prerendered`: set in a static build under i18n for a page of a dynamic route,
+// whose files are exactly the paths its `staticPaths` listed. The URLs written
+// for this page; a <loc> outside them would be a 404 on the static host.
+export type SitemapPage = {
+  path: string;
+  lastModified?: string | Date;
+  alternates?: false | string[];
+  prerendered?: string[];
+};
 
 // <lastmod> wants a W3C datetime. A Date at UTC midnight (a YAML `date: 2026-06-12`
 // frontmatter value) prints as the plain date; any other Date as a full ISO
@@ -219,7 +227,7 @@ export function sitemapXml(
   const protocol = i18n ? new URL(origin).protocol.replace(":", "") : "";
   const abs = (href: string) => (href.startsWith("http") ? href : `${origin}${href}`);
   const urls = pages
-    .flatMap(({ path: r, lastModified, alternates: only }) => {
+    .flatMap(({ path: r, lastModified, alternates: only, prerendered }) => {
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
       if (!i18n) return [`  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`];
@@ -227,7 +235,10 @@ export function sitemapXml(
       const links = localeAlternates(i18n, r, at).map(
         (a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`,
       );
-      return localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild }).map((href) => {
+      const hrefs = localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild });
+      // a page with files of its own is listed where those are, and nowhere else
+      const written = prerendered && new Set(prerendered);
+      return (written ? hrefs.filter((h) => written.has(h)) : hrefs).map((href) => {
         const lines = [`<loc>${xmlEscape(abs(href))}</loc>`, ...(lastmod ? [lastmod] : []), ...links];
         return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
       });
