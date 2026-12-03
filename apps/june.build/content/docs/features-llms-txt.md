@@ -155,14 +155,39 @@ export const llms = (): LlmsEntry[] =>
   }));
 ```
 
-A narrowed entry's `<loc>` is always a URL the page listed. It stays the
+A narrowed page has one URL, and both files use it: the sitemap's `<loc>` and
+the page's `llms.txt` link. It is always a URL the page listed. It stays the
 page's own path when that is one of them. Otherwise it is the default locale's
-URL when that locale is listed, else the first listed locale's. That covers a
-list without the default locale, whose default-locale URL has no page, and
-`prefixDefaultLocale`, where the bare path negotiates a locale the page may
-not be in (`alternates: ["en"]` gives `/en/page`). A page in every locale
-keeps its path as before. `alternates` changes nothing in `llms.txt`, which
-stays single-language.
+URL when that locale is listed, else the first listed locale's, looking on the
+site's own host before any other domain. That covers a list without the
+default locale, whose default-locale URL has no page, and a table where every
+locale has a path prefix, where the bare path negotiates a locale the page may
+not be in (`alternates: ["en"]` gives `/en/page`, linked as `/en/page.md`). A
+page in every locale keeps its path as before. `llms.txt` stays
+single-language: one link per entry.
+
+A route can instead list a page once per locale, each `path` already under
+its locale's prefix:
+
+```ts
+// i18n.locales: { "zh-TW": { path: "/zh-tw" }, en: { path: "/en" } }
+export const llms = (): LlmsEntry[] =>
+  DOCS.flatMap((d) =>
+    d.locales.map((locale) => ({
+      path: `/${locale.toLowerCase()}/docs/${d.slug}`, // "/en/docs/intro"
+      title: d.title[locale],
+      section: `Docs (${locale})`,
+    })),
+  );
+```
+
+`llms.txt` links each of those as written. The sitemap reads a path under a
+locale's prefix as that locale's URL of the page, so these entries make one
+`<url>` per page, never a second prefix on top. Its `hreflang` links are the
+locales the entries listed, unless one of them sets `alternates`. A bare path
+listed beside them counts as the default locale's URL when the default has no
+prefix. A prefix is recognised on the host that serves it, so a locale on its
+own domain is listed by `alternates`, not by path.
 
 ## The generated skill and the catalog
 
