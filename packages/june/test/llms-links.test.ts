@@ -142,6 +142,49 @@ describe("collectSitemapPages", () => {
     ]);
   });
 
+  // #406: the locales a page exists in reach the sitemap from what needs no load.
+  test("alternates: a static route's static metadata, or the llms entry naming the page", async () => {
+    const resolve = resolverOf({
+      "/about": route({ view, metadata: { title: "About", alternates: ["en", "de"] } }),
+      "/legal": route({ view, metadata: { alternates: ["en"] }, llms: { alternates: false } }), // the entry wins
+      "/live": route({ view, metadata: () => ({ alternates: ["en"] }) }), // a metadata fn needs data: unknown here
+      "/docs/[slug]": route({
+        view,
+        llms: [{ path: "/docs/intro", alternates: ["en"] }, { path: "/docs/guide" }],
+      }),
+    });
+    expect(await collectSitemapPages(["/about", "/legal", "/live", "/docs/[slug]"], resolve)).toEqual([
+      { path: "/about", alternates: ["en", "de"] },
+      { path: "/legal", alternates: false },
+      { path: "/live" },
+      { path: "/docs/intro", alternates: ["en"] },
+      { path: "/docs/guide" },
+    ]);
+  });
+
+  test("alternates: the static route that serves a URL decides, whatever a dynamic entry says or when", async () => {
+    const resolve = resolverOf({
+      // a static route wins the URL over a [slug] match, so its word is the page's
+      "/docs/about": route({ view, metadata: { alternates: ["en"] } }),
+      "/docs/team": route({ view }), // unset: it renders in every locale
+      "/docs/[slug]": route({
+        view,
+        llms: [
+          { path: "/docs/about", alternates: ["fr"] },
+          { path: "/docs/team", alternates: ["fr"] },
+        ],
+      }),
+    });
+    const expected = [{ path: "/docs/about", alternates: ["en"] }, { path: "/docs/team" }];
+    const byPath = (pages: Array<{ path: string }>) => [...pages].sort((a, b) => a.path.localeCompare(b.path));
+    for (const routes of [
+      ["/docs/about", "/docs/team", "/docs/[slug]"],
+      ["/docs/[slug]", "/docs/about", "/docs/team"],
+    ]) {
+      expect(byPath(await collectSitemapPages(routes, resolve))).toEqual(expected);
+    }
+  });
+
   test("static build with i18n: locale-prefixed staticPaths are skipped; canonical llms pages stay", async () => {
     const pages = await collectSitemapPages(["/", "/docs/[slug]"], docs(), { staticPaths: true, i18n: true });
     expect(pages.map((p) => p.path)).toEqual(["/", "/docs/intro"]);

@@ -215,6 +215,81 @@ describe("sitemapXml()", () => {
     expect(xml).toContain('hreflang="x-default"');
   });
 
+  // #406: a page that exists in only some locales lists only those.
+  test("with i18n, a page's `alternates` narrows its hreflang links", () => {
+    const i18n = {
+      defaultLocale: "en",
+      locales: { en: {}, de: { path: "/de" }, fr: { domain: "example.fr" } },
+    };
+    const urlOf = (xml: string, path: string) =>
+      xml
+        .split("</url>")
+        .find((u) => u.includes(`${path}</loc>`))!
+        .trim()
+        .split("\n")
+        .map((l) => l.trim());
+    const xml = sitemapXml(
+      ORIGIN,
+      [
+        "/everywhere",
+        { path: "/en-de", alternates: ["en", "de"], lastModified: "2026-09-27" },
+        { path: "/de-only", alternates: ["de"] },
+        { path: "/none", alternates: false },
+      ],
+      i18n,
+    );
+    expect(urlOf(xml, "/everywhere").filter((l) => l.startsWith("<xhtml:link"))).toHaveLength(4); // 3 locales + x-default
+    expect(urlOf(xml, "/en-de")).toEqual([
+      "<url>",
+      `<loc>${ORIGIN}/en-de</loc>`,
+      "<lastmod>2026-09-27</lastmod>",
+      `<xhtml:link rel="alternate" hreflang="en" href="${ORIGIN}/en-de"/>`,
+      `<xhtml:link rel="alternate" hreflang="de" href="${ORIGIN}/de/en-de"/>`,
+      `<xhtml:link rel="alternate" hreflang="x-default" href="${ORIGIN}/en-de"/>`,
+    ]);
+    // no default-locale page → <loc> is the locale URL that exists, and no x-default
+    expect(urlOf(xml, "/de-only")).toEqual([
+      "<url>",
+      `<loc>${ORIGIN}/de/de-only</loc>`,
+      `<xhtml:link rel="alternate" hreflang="de" href="${ORIGIN}/de/de-only"/>`,
+    ]);
+    expect(urlOf(xml, "/none")).toEqual(["<url>", `<loc>${ORIGIN}/none</loc>`]);
+  });
+
+  // A prefixed default locale lives at /en/…; the bare path negotiates a locale,
+  // which for a narrowed page can be one it doesn't exist in.
+  test("with a prefixed default locale, a narrowed page's <loc> is a locale URL, never the negotiating bare path", () => {
+    const i18n = {
+      defaultLocale: "en",
+      prefixDefaultLocale: true,
+      locales: { en: {}, de: { path: "/de" } },
+    };
+    const locs = (pages: Array<string | { path: string; alternates?: false | string[] }>) =>
+      [...sitemapXml(ORIGIN, pages, i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs([{ path: "/page", alternates: ["en"] }])).toEqual([`${ORIGIN}/en/page`]);
+    expect(locs([{ path: "/page", alternates: ["en", "de"] }])).toEqual([`${ORIGIN}/en/page`]);
+    expect(locs([{ path: "/page", alternates: ["de"] }])).toEqual([`${ORIGIN}/de/page`]);
+    // a page in every locale keeps the bare path: whatever it negotiates exists
+    expect(locs(["/page"])).toEqual([`${ORIGIN}/page`]);
+  });
+
+  // Each locale domain serves its own sitemap; a <loc> on another host is one
+  // crawlers ignore, so it leaves this host only when the page isn't on it.
+  test("on a locale's own domain, a narrowed page's <loc> stays on that host while the page is listed there", () => {
+    const i18n = {
+      defaultLocale: "en",
+      locales: { en: { domain: "example.com" }, de: { domain: "example.de" }, fr: { domain: "example.fr" } },
+    };
+    const DE = "https://example.de";
+    const locs = (alternates?: string[]) =>
+      [...sitemapXml(DE, [{ path: "/page", alternates }], i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs()).toEqual([`${DE}/page`]);
+    expect(locs(["en", "de"])).toEqual([`${DE}/page`]); // listed here: not the default locale's host
+    expect(locs(["de"])).toEqual([`${DE}/page`]);
+    expect(locs(["en", "fr"])).toEqual(["https://example.com/page"]); // not on this host: the default's
+    expect(locs(["fr"])).toEqual(["https://example.fr/page"]);
+  });
+
   test("a page's lastModified becomes <lastmod>; a bad value is dropped, never emitted", () => {
     const xml = sitemapXml(ORIGIN, [
       { path: "/a", lastModified: "2026-09-27" },

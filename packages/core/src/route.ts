@@ -53,6 +53,15 @@ export type Metadata = {
   // `path` is root-relative (the deploy basePath is added), e.g. for a product page
   // whose category comes from data: [{ name: "Shoes", path: "/c/shoes" }, …].
   breadcrumb?: false | Array<{ name: string; path: string }>;
+  // Which i18n locales this page exists in: its rel="alternate" hreflang links,
+  // and its sitemap entry's when this metadata is static. Unset → every locale in
+  // the `i18n` table, which is right for a route that renders in all of them. A
+  // page whose existence depends on data (a post written in two of eight locales)
+  // names the ones it has, so no link points at a 404. An array → only those
+  // locales, matched case-insensitively (list the page's own locale too), with
+  // `x-default` kept when the default locale is among them. `false` → none.
+  // Ignored when the app declares no `i18n`.
+  alternates?: false | string[];
 };
 
 export type RouteContext<
@@ -130,6 +139,10 @@ export type RouteDefinition<TData = unknown> = {
 //   • lastModified when the page's content last changed (a W3C date/datetime string
 //                 like "2026-09-27", or a Date) → the page's sitemap <lastmod>.
 //                 Absent → no <lastmod>; June never substitutes the build time.
+//   • alternates  the i18n locales the page exists in → its sitemap hreflang links
+//                 (see Metadata.alternates, which says the same for the page's
+//                 <head>). Absent → a static route's static metadata.alternates,
+//                 else every locale. Not part of llms.txt, which is single-language.
 // The same entries enumerate a dynamic route's pages for /sitemap.xml (at
 // runtime the only source: staticPaths stay build-only). So `llms = false`
 // keeps a STATIC route in the sitemap, but on a DYNAMIC route drops its pages
@@ -144,6 +157,7 @@ export type LlmsEntry = {
   section?: string;
   optional?: boolean;
   lastModified?: string | Date;
+  alternates?: false | string[];
 };
 export type LlmsDeclaration =
   | false

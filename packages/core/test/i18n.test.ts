@@ -210,6 +210,38 @@ describe("localeAlternates — hreflang set", () => {
     expect(alts.find((a) => a.hreflang === "fr")!.href).toBe("/x"); // same origin now
     expect(alts.find((a) => a.hreflang === "en")!.href).toBe("/x"); // en has no domain → relative
   });
+
+  // #406: the table lists the site's locales, not the ones a page was written in.
+  describe("`only`: the locales the page exists in", () => {
+    const set = (only: false | string[]) =>
+      localeAlternates(i18n, "/about", { currentHost: "example.com", only }).map((a) => a.hreflang);
+
+    test("only the named locales, in the table's order; x-default rides with the default locale", () => {
+      expect(localeAlternates(i18n, "/about", { currentHost: "example.com", only: ["fr", "en"] })).toEqual([
+        { hreflang: "en", href: "/about" },
+        { hreflang: "fr", href: "https://example.fr/about" },
+        { hreflang: "x-default", href: "/about" },
+      ]);
+    });
+
+    test("without the default locale there is no x-default: it would point at a missing page", () => {
+      expect(set(["de", "ja"])).toEqual(["de", "ja"]);
+    });
+
+    test("names match case-insensitively and come back in the table's casing", () => {
+      expect(set(["zh-tw", "EN"])).toEqual(["en", "zh-TW", "x-default"]);
+    });
+
+    test("a name the table doesn't have is ignored, never invented", () => {
+      expect(set(["en", "ko"])).toEqual(["en", "x-default"]);
+      expect(set(["ko"])).toEqual([]);
+    });
+
+    test("false or an empty list → no links at all", () => {
+      expect(set(false)).toEqual([]);
+      expect(set([])).toEqual([]);
+    });
+  });
 });
 
 describe("writing direction", () => {

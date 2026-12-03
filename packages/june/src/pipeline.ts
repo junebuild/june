@@ -353,13 +353,19 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
   // locale-STRIPPED route path (so every locale's URL is generated correctly) and
   // the current host (cross-origin locales come back absolute). undefined when
   // i18n is off → single-locale pages emit no hreflang.
-  function alternatesFor(ctx: RouteContext): LocaleAlternate[] | undefined {
-    if (!cfg.i18n) return undefined;
+  // The table lists the locales the SITE has; whether THIS page exists in each one
+  // can depend on its data, which the pipeline can't know without loading every
+  // variant. So the page says: Metadata.alternates narrows the set (or `false`
+  // drops it), and unset keeps every locale. Without it, a page written in one
+  // locale linked to a 404 in each of the others (#406).
+  function alternatesFor(ctx: RouteContext, meta: Metadata | undefined): LocaleAlternate[] | undefined {
+    if (!cfg.i18n || meta?.alternates === false) return undefined;
     const pinned = matchPinnedLocale(cfg.i18n, ctx.url.host, ctx.url.pathname);
     const routePath = pinned ? pinned.pathname : ctx.url.pathname;
     return localeAlternates(cfg.i18n, routePath, {
       currentHost: ctx.url.host,
       protocol: ctx.url.protocol.replace(":", ""),
+      only: meta?.alternates,
     });
   }
 
@@ -542,7 +548,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         metadata,
         children: wrapped,
         shellKey: boundaryKey, // stamps data-june-shell on [data-june-root]
-        alternates: alternatesFor(ctx),
+        alternates: alternatesFor(ctx, metadata),
         ...pageProps(ctx, def),
         breadcrumbs,
         ...langDir(ctx.locale),
@@ -733,7 +739,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     // but it stamps the shell key so the client knows which shell is mounted.
     if (target === "fragment") return renderFragment(node, meta, chain, boundaryIndex, boundaryKey);
     const page = { ...pageProps(ctx, def), breadcrumbs: await breadcrumbsFor(ctx, meta) };
-    return renderDocument(node, meta, 200, chain, ctx.locale, boundaryKey, alternatesFor(ctx), page);
+    return renderDocument(node, meta, 200, chain, ctx.locale, boundaryKey, alternatesFor(ctx, meta), page);
   }
 
   // The origin the agent catalogs name, or null when this site publishes none —

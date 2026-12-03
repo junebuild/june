@@ -176,6 +176,33 @@ The trail follows the same rules as the canonical URL: it needs a public
 origin, and `noindex` pages get none. Paths are root-relative, and a deploy
 `basePath` is added for you.
 
+## Which locales a page is in
+
+With `i18n` configured, every page's `<head>` carries a
+`<link rel="alternate" hreflang>` for each locale in the table, plus
+`x-default` for the default locale. That is right for a route that renders in
+every locale. It is wrong for a page whose existence depends on its data: a
+post written in two locales out of eight would link to six URLs that answer
+404. June can't tell which variants exist without loading each one, so the
+page says. Set `metadata.alternates` to the locales it exists in:
+
+```ts
+export const metadata = ({ entry }: Loaded<typeof loader>) => ({
+  title: entry.title,
+  alternates: entry.locales, // e.g. ["zh-TW", "ja"]
+});
+```
+
+- **Unset** keeps every locale.
+- **An array** keeps only those locales. Include the page's own locale. Names
+  match the `i18n` table case-insensitively, and a name the table doesn't have
+  is ignored. `x-default` stays only when the default locale is in the list,
+  so it never points at a page that isn't there.
+- **`false`** emits no `hreflang` links.
+
+The sitemap follows the same field. See
+[The sitemap lists every page](/docs/features-llms-txt#the-sitemap-lists-every-page).
+
 ## Why it matters
 
 Social cards are the page most teams generate with a headless browser in a

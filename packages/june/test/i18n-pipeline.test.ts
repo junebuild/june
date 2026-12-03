@@ -200,6 +200,92 @@ describe("document <html lang>/<dir>", () => {
   });
 });
 
+// #406: the i18n table lists the SITE's locales. A page that exists in only some
+// of them says which (Metadata.alternates), so its head never links to a 404.
+describe("hreflang alternates narrowed by the page (Metadata.alternates)", () => {
+  // The issue's shape: path-prefixed locales, and a route whose loader 404s for a
+  // locale its entry wasn't written in.
+  const wide: I18nConfig = {
+    defaultLocale: "zh-TW",
+    prefixDefaultLocale: true,
+    locales: Object.fromEntries(["zh-TW", "zh-HK", "en", "ja"].map((l) => [l, { path: `/${l.toLowerCase()}` }])),
+  };
+  const entries: Record<string, string[]> = {
+    "/local": ["zh-TW"],
+    "/abroad": ["en", "ja"],
+    "/everywhere": ["zh-TW", "zh-HK", "en", "ja"],
+  };
+  type Alternates = { alternates?: false | string[] };
+  const fetcher = (metadata: Alternates | ((locales: string[]) => Alternates), opts: { loading?: boolean } = {}) => {
+    const pipeline = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: wide,
+      routeList: () => [],
+      resolve: async (pathname) => ({
+        def: route({
+          load: (ctx): unknown => {
+            const locales = entries[pathname];
+            if (!locales?.includes(ctx.locale!)) throw new Error("no entry in this locale");
+            return { locales };
+          },
+          view: () => React.createElement("p", null, "hi"),
+          metadata:
+            typeof metadata === "function" ? (data) => metadata((data as { locales: string[] }).locales) : metadata,
+        }),
+        params: {},
+        chain: [],
+        ...(opts.loading ? { loading: () => React.createElement("i", null, "…") } : {}),
+      }),
+    });
+    return (path: string) => pipeline.fetch(new Request(`https://example.com${path}`));
+  };
+  const hreflangs = (html: string) =>
+    [...html.matchAll(/<link rel="alternate" hrefLang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1]!, m[2]!] as const);
+
+  test("unset → every locale, as before: links to locales the page doesn't exist in 404", async () => {
+    const get = fetcher({});
+    const links = hreflangs(await (await get("/zh-tw/local")).text());
+    expect(links.map(([l]) => l)).toEqual(["zh-TW", "zh-HK", "en", "ja", "x-default"]);
+    const statuses = await Promise.all(links.map(async ([, href]) => (await get(href)).status));
+    expect(statuses).toEqual([200, 404, 404, 404, 200]);
+  });
+
+  test("an array → only those locales, plus x-default when the default is among them; none 404s", async () => {
+    const get = fetcher((locales) => ({ alternates: locales }));
+    const links = hreflangs(await (await get("/zh-tw/local")).text());
+    expect(links).toEqual([
+      ["zh-TW", "/zh-tw/local"],
+      ["x-default", "/zh-tw/local"],
+    ]);
+    for (const [, href] of links) expect((await get(href)).status).toBe(200);
+    // a fully translated entry keeps the full set
+    expect(hreflangs(await (await get("/ja/everywhere")).text())).toHaveLength(5);
+  });
+
+  test("a page not written in the default locale gets no x-default", async () => {
+    const get = fetcher((locales) => ({ alternates: locales }));
+    const links = hreflangs(await (await get("/ja/abroad")).text());
+    expect(links).toEqual([
+      ["en", "/en/abroad"],
+      ["ja", "/ja/abroad"],
+    ]);
+    for (const [, href] of links) expect((await get(href)).status).toBe(200);
+  });
+
+  test("false → no hreflang links", async () => {
+    const res = await fetcher({ alternates: false })("/zh-tw/local");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("hrefLang");
+  });
+
+  test("a streamed page (loading.tsx, static metadata) narrows the same way", async () => {
+    const get = fetcher({ alternates: ["zh-tw", "EN"] }, { loading: true });
+    const html = await (await get("/zh-tw/everywhere")).text();
+    expect(hreflangs(html).map(([l]) => l)).toEqual(["zh-TW", "en", "x-default"]);
+  });
+});
+
 // Social tags see the MATCHED route and the locale's own domain, not the raw URL.
 describe("document social tags under i18n", () => {
   const socialPipeline = () => {

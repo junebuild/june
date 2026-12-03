@@ -164,8 +164,10 @@ export function robotsTxt(origin: string, opts: { catalogs?: boolean } = {}) {
 }
 
 // One sitemap page: its pathname and, when the app knows it, when its content
-// last changed. A bare string is a page with no known date.
-export type SitemapPage = { path: string; lastModified?: string | Date };
+// last changed. A bare string is a page with no known date. `alternates` is the
+// page's own say over its hreflang links under i18n (Metadata.alternates): the
+// locales it exists in, or `false` for none; absent → every locale.
+export type SitemapPage = { path: string; lastModified?: string | Date; alternates?: false | string[] };
 
 // <lastmod> wants a W3C datetime. A Date at UTC midnight (a YAML `date: 2026-06-12`
 // frontmatter value) prints as the plain date; any other Date as a full ISO
@@ -204,15 +206,31 @@ export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, 
   const protocol = i18n ? new URL(origin).protocol.replace(":", "") : "";
   const abs = (href: string) => (href.startsWith("http") ? href : `${origin}${href}`);
   const urls = pages
-    .map(({ path: r, lastModified }) => {
-      const loc = `<loc>${xmlEscape(origin + r)}</loc>`;
+    .map(({ path: r, lastModified, alternates: only }) => {
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
-      if (!i18n) return `  <url>${loc}${lastmod}</url>`;
-      const links = localeAlternates(i18n, r, { currentHost: host, protocol })
-        .map((a) => `    <xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`)
-        .join("\n");
-      return `  <url>\n    ${loc}${lastmod ? `\n    ${lastmod}` : ""}\n${links}\n  </url>`;
+      if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
+      const alternates = localeAlternates(i18n, r, { currentHost: host, protocol, only });
+      // <loc> is the canonical path on this origin: a locale's own URL, or with a
+      // prefixed default the bare path that negotiates one. Either is safe while
+      // the page exists in every locale. A page that narrowed its locales keeps
+      // it only if it is one of the URLs the page listed. Otherwise it is a locale
+      // the page isn't in, or negotiates one, and <loc> names a listed URL
+      // instead: the default locale's (x-default, present only when that locale
+      // is in the set), else the first locale's. It leaves this origin only then,
+      // since crawlers ignore a <loc> on another host.
+      const canonical = origin + r;
+      const elsewhere =
+        Array.isArray(only) && !alternates.some((a) => abs(a.href) === canonical)
+          ? (alternates.find((a) => a.hreflang === "x-default") ?? alternates[0])
+          : undefined;
+      const loc = `<loc>${xmlEscape(elsewhere ? abs(elsewhere.href) : canonical)}</loc>`;
+      const lines = [
+        loc,
+        ...(lastmod ? [lastmod] : []),
+        ...alternates.map((a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`),
+      ];
+      return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
     })
     .join("\n");
   const ns =
