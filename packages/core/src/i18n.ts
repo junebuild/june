@@ -354,9 +354,14 @@ export function localePageHref(
 // named no locale keeps that path as an entry beside its locale URLs: it was
 // the page's entry before, and on a server it still answers, negotiating.
 // `pinnedOnly` leaves it out. A static() build writes a page's files at its
-// locale URLs and nowhere else, so there the bare path is a 404, and the page
-// that would be left with no entry at all (`only: false`) is listed at each
-// locale's URL, which is where its files are.
+// locale URLs and nowhere else, so there the bare path is a 404.
+//
+// Every path returned is one the resolver reads back as this page
+// (matchPinnedLocale). A route whose own path is a locale's prefix shows why:
+// beside a locale at "/en", the bare path of the route "/en" is the English
+// home, a different page, so that route is listed at "/en/en" and "/de/en".
+// A page left with no entry by these two rules (`only: false` is one URL, and
+// it was the one dropped) is listed at each locale's URL instead.
 export function localePageHrefs(
   i18n: I18nConfig,
   routePath: string,
@@ -365,11 +370,17 @@ export function localePageHrefs(
   const first = localePageHref(i18n, routePath, opts);
   const href = (locale: string) => localeHref(i18n, routePath, locale, opts);
   const here = (locales: string[]) => localesOnHost(i18n, locales, opts.currentHost).map(href);
+  // An absolute URL is on a locale's own domain. A path is this page's when it
+  // pins a locale and strips back to routePath, or pins none (the bare path,
+  // which negotiates) and a server is there to answer it.
+  const own = (h: string) => {
+    if (!h.startsWith("/")) return true;
+    const pin = matchPinnedLocale(i18n, opts.currentHost ?? "", h);
+    return pin ? pin.pathname === routePath : !opts.pinnedOnly;
+  };
   const only = opts.only && new Set(opts.only.map((l) => l.toLowerCase()));
   const listed = Object.keys(i18n.locales).filter((l) => !only || only.has(l.toLowerCase()));
-  const hrefs = [...new Set(opts.only === false ? [first] : [first, ...here(listed)])];
-  if (!opts.pinnedOnly) return hrefs;
-  // An absolute URL is a locale's own domain; a path has to pin a locale here.
-  const pinned = hrefs.filter((h) => !h.startsWith("/") || matchPinnedLocale(i18n, opts.currentHost ?? "", h) !== null);
-  return pinned.length ? pinned : [...new Set(here(Object.keys(i18n.locales)))];
+  const hrefs = [...new Set(opts.only === false ? [first] : [first, ...here(listed)])].filter(own);
+  if (hrefs.length) return hrefs;
+  return [...new Set(here(listed.length ? listed : Object.keys(i18n.locales)))].filter(own);
 }
