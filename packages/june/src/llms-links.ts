@@ -80,10 +80,20 @@ function locate(site: Site, path: string): { key: string; locale?: string; prefi
   return { key: trim(path), locale: bareDefault ? i18n.defaultLocale : undefined, prefixed: false };
 }
 
+// The entries of a static route that describe its own page: one with no path, or
+// one whose path names the route, bare or as a locale's URL of it ("/en/about"
+// on the route "/about"). Any other is an llms.txt pointer elsewhere.
+// Only a path an entry WROTE is read for a locale prefix. A route path is a route
+// path: the static route "/en" beside a locale at "/en" is the page "/en".
+const ownEntries = (site: Site, route: string, entries: LlmsEntry[] = []) =>
+  entries.filter((e) => e.path === undefined || locate(site, e.path).key === trim(route));
+
 // Which locales each listed page exists in (#406), keyed by route path, from
 // what is known without a load. undefined → every locale.
-//   • A static route's page: `alternates` on its own `llms` entry, else on its
-//     static metadata. It wins its URL over a [param] match, so this is the
+//   • A static route's page: the first `alternates` among its own entries
+//     (ownEntries), else on its static metadata. Entries never narrow it by
+//     being listed per locale: a static route renders in every locale unless
+//     told. It wins its URL over a [param] match, so this is the
 //     page's word alone, whichever route is listed first: a dynamic entry naming
 //     the same path describes a page that route never renders.
 //   • A dynamic route's page: the first `alternates` among the entries naming
@@ -96,8 +106,8 @@ function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
   const words = new Map<string, Alternates>();
   for (const { route, dynamic, entries, meta } of listed) {
     if (dynamic) continue;
-    const own = entries?.find((e) => (e.path ?? route) === route);
-    words.set(trim(route), own?.alternates ?? meta?.alternates);
+    const said = ownEntries(site, route, entries).find((e) => e.alternates !== undefined);
+    words.set(trim(route), said ? said.alternates : meta?.alternates);
   }
   const served = new Set(words.keys());
   const named = new Map<string, { locales: string[]; prefixed: boolean; every: boolean }>();
@@ -150,7 +160,8 @@ export async function collectLlmsLinks(
       let home = path === "/";
       let elsewhere = false;
       if (i18n) {
-        const { key, prefixed } = locate(site, path);
+        // The route's own path, when the entry wrote none, is never a locale's URL.
+        const { key, prefixed } = entry.path === undefined ? { key: trim(path), prefixed: false } : locate(site, path);
         // A locale's own URL is linked as written; a route path, at the page's one URL.
         if (prefixed) home = key === "/";
         else {
@@ -215,7 +226,8 @@ export async function collectSitemapPages(
     // A static route is exactly one URL — its own. An entry naming another path
     // (an llms.txt pointer elsewhere) is not a page this route serves.
     if (!dynamic) {
-      add(trim(route), entries.find((e) => (e.path ?? route) === route)?.lastModified);
+      add(trim(route));
+      for (const e of ownEntries(site, route, entries)) add(trim(route), e.lastModified);
       continue;
     }
     for (const e of entries) if (e.path) add(locate(site, e.path).key, e.lastModified);

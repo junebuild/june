@@ -194,6 +194,23 @@ describe("collectLlmsLinks", () => {
       ).toEqual([{ path: "/post", alternates: ["en"] }]);
     });
 
+    test("a static route: an entry that names it by a locale's URL is its own; its own path is never a locale's", async () => {
+      const resolve = resolverOf({
+        // listed by its English URL: the entry's word and date are the page's
+        "/about": route({ view, llms: { path: "/en/about", alternates: ["en"], lastModified: "2026-11-02" } }),
+        // a route that happens to be called like a locale's prefix, with no `llms` export
+        "/en": route({ view, metadata: { alternates: ["ja"] } }),
+      });
+      const routes = ["/about", "/en"];
+      const links = await collectLlmsLinks(ORIGIN, routes, resolve, prefixedAll);
+      // /ja/en.md is the page "/en" in ja, not the English home (/en/index.md)
+      expect(links.map((l) => l.url)).toEqual([`${ORIGIN}/en/about.md`, `${ORIGIN}/ja/en.md`]);
+      expect(await collectSitemapPages(routes, resolve, { i18n: prefixedAll, host: "site.test" })).toEqual([
+        { path: "/about", lastModified: "2026-11-02", alternates: ["en"] },
+        { path: "/en", alternates: ["ja"] },
+      ]);
+    });
+
     test("with no public origin the links stay root-relative and read the same way", async () => {
       const links = await urls(prefixedAll, [{ path: "/x", alternates: ["en"] }, { path: "/ja/x" }], "/repo");
       expect(links).toEqual(["/repo/en/x.md", "/repo/ja/x.md"]);
