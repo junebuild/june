@@ -290,6 +290,24 @@ describe("sitemapXml()", () => {
     expect(locs(["fr"])).toEqual(["https://example.fr/page"]);
   });
 
+  // The 0.2.3 release notes' known limitation: a listed locale on this host under
+  // a path prefix lost to the default locale (or the first listed) on another.
+  test("a narrowed page's <loc> is a listed URL on this host before one on another", () => {
+    const loc = (origin: string, i18n: Parameters<typeof sitemapXml>[2], alternates: string[]) =>
+      sitemapXml(origin, [{ path: "/page", alternates }], i18n).match(/<loc>([^<]+)<\/loc>/)![1];
+    // a path locale on the default origin, another locale on its own domain
+    const mixed = { defaultLocale: "en", locales: { fr: { domain: "example.fr" }, en: {}, de: { path: "/de" } } };
+    expect(loc("https://example.com", mixed, ["fr", "de"])).toBe("https://example.com/de/page");
+    // two locales share a domain, one under a prefix; the default lives elsewhere
+    const shared = {
+      defaultLocale: "en",
+      locales: { en: { domain: "example.com" }, "en-CA": { domain: "example.ca" }, "fr-CA": { domain: "example.ca", path: "/fr" } },
+    };
+    expect(loc("https://example.ca", shared, ["en", "fr-CA"])).toBe("https://example.ca/fr/page");
+    // nothing listed on this host: the default locale's URL, wherever it is
+    expect(loc("https://example.ca", shared, ["en"])).toBe("https://example.com/page");
+  });
+
   test("a page's lastModified becomes <lastmod>; a bad value is dropped, never emitted", () => {
     const xml = sitemapXml(ORIGIN, [
       { path: "/a", lastModified: "2026-09-27" },

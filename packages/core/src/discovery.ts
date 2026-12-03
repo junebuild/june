@@ -6,7 +6,7 @@ import { ACTION_REGISTRY } from "./agent";
 import { apiActionPath, isRoutableActionId, OPENAPI_MEDIA_TYPE } from "./api";
 import type { AgentConfig, SiteConfig } from "./config";
 import { withBasePath, type DocumentConfig } from "./document";
-import { localeAlternates, type I18nConfig } from "./i18n";
+import { localeAlternates, localePageHref, type I18nConfig } from "./i18n";
 import { fitCardText, mcpServerIdentity, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./mcp";
 
 function toolNames() {
@@ -210,21 +210,11 @@ export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, 
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
       if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
-      const alternates = localeAlternates(i18n, r, { currentHost: host, protocol, only });
-      // <loc> is the canonical path on this origin: a locale's own URL, or with a
-      // prefixed default the bare path that negotiates one. Either is safe while
-      // the page exists in every locale. A page that narrowed its locales keeps
-      // it only if it is one of the URLs the page listed. Otherwise it is a locale
-      // the page isn't in, or negotiates one, and <loc> names a listed URL
-      // instead: the default locale's (x-default, present only when that locale
-      // is in the set), else the first locale's. It leaves this origin only then,
-      // since crawlers ignore a <loc> on another host.
-      const canonical = origin + r;
-      const elsewhere =
-        Array.isArray(only) && !alternates.some((a) => abs(a.href) === canonical)
-          ? (alternates.find((a) => a.hreflang === "x-default") ?? alternates[0])
-          : undefined;
-      const loc = `<loc>${xmlEscape(elsewhere ? abs(elsewhere.href) : canonical)}</loc>`;
+      const at = { currentHost: host, protocol, only };
+      const alternates = localeAlternates(i18n, r, at);
+      // <loc> is the page's one URL (localePageHref): its path, unless the page
+      // narrowed its locales and left that path out, then a URL it did list.
+      const loc = `<loc>${xmlEscape(abs(localePageHref(i18n, r, at)))}</loc>`;
       const lines = [
         loc,
         ...(lastmod ? [lastmod] : []),

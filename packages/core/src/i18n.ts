@@ -265,3 +265,31 @@ export function localeAlternates(
   }
   return out;
 }
+
+// The ONE URL that names a page where only one fits: a sitemap <loc>, an llms.txt
+// link. Root-relative on this host, absolute when it has to leave it.
+//
+// That is `routePath` itself for a page in every locale (`only` absent or false):
+// a locale's own URL, or with a prefixed default the bare path that negotiates
+// one, and whatever it negotiates exists. A page that narrowed its locales keeps
+// `routePath` only when it is one of the URLs the page listed. Otherwise that
+// path is a locale the page isn't in, or one that negotiates a locale it may not
+// be in, so the answer is a listed URL instead, by this order:
+//   1. on this host, the default locale's, else the first listed locale's;
+//   2. on another host, the same choice.
+// This host first, because a sitemap <loc> elsewhere is one crawlers ignore, and
+// a link elsewhere takes a reader off the site they asked about. One function
+// for every surface, so the sitemap and llms.txt can't name different URLs for
+// the same page (#412).
+export function localePageHref(
+  i18n: I18nConfig,
+  routePath: string,
+  opts: { currentHost?: string; protocol?: string; only?: false | readonly string[] } = {},
+): string {
+  if (!Array.isArray(opts.only)) return routePath;
+  const listed = localeAlternates(i18n, routePath, opts);
+  if (listed.length === 0 || listed.some((a) => a.href === routePath)) return routePath;
+  // localeHref makes a same-host URL root-relative and any other absolute.
+  const pick = (from: LocaleAlternate[]) => from.find((a) => a.hreflang === "x-default") ?? from[0];
+  return (pick(listed.filter((a) => a.href.startsWith("/"))) ?? pick(listed))!.href;
+}
