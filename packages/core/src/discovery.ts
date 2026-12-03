@@ -164,8 +164,10 @@ export function robotsTxt(origin: string, opts: { catalogs?: boolean } = {}) {
 }
 
 // One sitemap page: its pathname and, when the app knows it, when its content
-// last changed. A bare string is a page with no known date.
-export type SitemapPage = { path: string; lastModified?: string | Date };
+// last changed. A bare string is a page with no known date. `alternates` is the
+// page's own say over its hreflang links under i18n (Metadata.alternates): the
+// locales it exists in, or `false` for none; absent → every locale.
+export type SitemapPage = { path: string; lastModified?: string | Date; alternates?: false | string[] };
 
 // <lastmod> wants a W3C datetime. A Date at UTC midnight (a YAML `date: 2026-06-12`
 // frontmatter value) prints as the plain date; any other Date as a full ISO
@@ -204,15 +206,22 @@ export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, 
   const protocol = i18n ? new URL(origin).protocol.replace(":", "") : "";
   const abs = (href: string) => (href.startsWith("http") ? href : `${origin}${href}`);
   const urls = pages
-    .map(({ path: r, lastModified }) => {
-      const loc = `<loc>${xmlEscape(origin + r)}</loc>`;
+    .map(({ path: r, lastModified, alternates: only }) => {
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
-      if (!i18n) return `  <url>${loc}${lastmod}</url>`;
-      const links = localeAlternates(i18n, r, { currentHost: host, protocol })
-        .map((a) => `    <xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`)
-        .join("\n");
-      return `  <url>\n    ${loc}${lastmod ? `\n    ${lastmod}` : ""}\n${links}\n  </url>`;
+      if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
+      const alternates = localeAlternates(i18n, r, { currentHost: host, protocol, only });
+      // <loc> is the default locale's URL. A page that narrowed its locales and
+      // left the default out has no page there: its first locale's URL is the one
+      // that exists (x-default is only present when the default locale is).
+      const hasDefault = alternates.length === 0 || alternates.some((a) => a.hreflang === "x-default");
+      const loc = `<loc>${xmlEscape(hasDefault ? origin + r : abs(alternates[0]!.href))}</loc>`;
+      const lines = [
+        loc,
+        ...(lastmod ? [lastmod] : []),
+        ...alternates.map((a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`),
+      ];
+      return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
     })
     .join("\n");
   const ns =

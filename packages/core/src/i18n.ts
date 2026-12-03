@@ -240,15 +240,28 @@ export type LocaleAlternate = { hreflang: string; href: string };
 // the document `<head>` and the sitemap. `routePath` is the locale-STRIPPED route
 // path (e.g. "/about"); cross-origin locales come back absolute. This is the SEO
 // CONTENT surface — note llms.txt / /mcp stay canonical single-language.
+//
+// `only` narrows the set to the locales a page actually exists in (#406): the
+// table says which locales the SITE has, not which ones this page was written
+// in, and an hreflang link to a 404 is a broken pair. Names match the table
+// case-insensitively, keep the table's order and casing, and a name the table
+// doesn't have is ignored. `x-default` points at the default locale, so it is
+// kept only when that locale is in the set — never aimed at a missing page.
+// Absent → every locale; `false` or an empty list → no links.
 export function localeAlternates(
   i18n: I18nConfig,
   routePath: string,
-  opts: { currentHost?: string; protocol?: string } = {},
+  opts: { currentHost?: string; protocol?: string; only?: false | readonly string[] } = {},
 ): LocaleAlternate[] {
-  const out: LocaleAlternate[] = Object.keys(i18n.locales).map((locale) => ({
+  if (opts.only === false) return [];
+  const only = opts.only && new Set(opts.only.map((l) => l.toLowerCase()));
+  const locales = Object.keys(i18n.locales).filter((l) => !only || only.has(l.toLowerCase()));
+  const out: LocaleAlternate[] = locales.map((locale) => ({
     hreflang: locale,
     href: localeHref(i18n, routePath, locale, opts),
   }));
-  out.push({ hreflang: "x-default", href: localeHref(i18n, routePath, i18n.defaultLocale, opts) });
+  if (!only || locales.includes(i18n.defaultLocale)) {
+    out.push({ hreflang: "x-default", href: localeHref(i18n, routePath, i18n.defaultLocale, opts) });
+  }
   return out;
 }

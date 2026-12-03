@@ -215,6 +215,47 @@ describe("sitemapXml()", () => {
     expect(xml).toContain('hreflang="x-default"');
   });
 
+  // #406: a page that exists in only some locales lists only those.
+  test("with i18n, a page's `alternates` narrows its hreflang links", () => {
+    const i18n = {
+      defaultLocale: "en",
+      locales: { en: {}, de: { path: "/de" }, fr: { domain: "example.fr" } },
+    };
+    const urlOf = (xml: string, path: string) =>
+      xml
+        .split("</url>")
+        .find((u) => u.includes(`${path}</loc>`))!
+        .trim()
+        .split("\n")
+        .map((l) => l.trim());
+    const xml = sitemapXml(
+      ORIGIN,
+      [
+        "/everywhere",
+        { path: "/en-de", alternates: ["en", "de"], lastModified: "2026-09-27" },
+        { path: "/de-only", alternates: ["de"] },
+        { path: "/none", alternates: false },
+      ],
+      i18n,
+    );
+    expect(urlOf(xml, "/everywhere").filter((l) => l.startsWith("<xhtml:link"))).toHaveLength(4); // 3 locales + x-default
+    expect(urlOf(xml, "/en-de")).toEqual([
+      "<url>",
+      `<loc>${ORIGIN}/en-de</loc>`,
+      "<lastmod>2026-09-27</lastmod>",
+      `<xhtml:link rel="alternate" hreflang="en" href="${ORIGIN}/en-de"/>`,
+      `<xhtml:link rel="alternate" hreflang="de" href="${ORIGIN}/de/en-de"/>`,
+      `<xhtml:link rel="alternate" hreflang="x-default" href="${ORIGIN}/en-de"/>`,
+    ]);
+    // no default-locale page → <loc> is the locale URL that exists, and no x-default
+    expect(urlOf(xml, "/de-only")).toEqual([
+      "<url>",
+      `<loc>${ORIGIN}/de/de-only</loc>`,
+      `<xhtml:link rel="alternate" hreflang="de" href="${ORIGIN}/de/de-only"/>`,
+    ]);
+    expect(urlOf(xml, "/none")).toEqual(["<url>", `<loc>${ORIGIN}/none</loc>`]);
+  });
+
   test("a page's lastModified becomes <lastmod>; a bad value is dropped, never emitted", () => {
     const xml = sitemapXml(ORIGIN, [
       { path: "/a", lastModified: "2026-09-27" },

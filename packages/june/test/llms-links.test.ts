@@ -142,6 +142,26 @@ describe("collectSitemapPages", () => {
     ]);
   });
 
+  // #406: the locales a page exists in reach the sitemap from what needs no load.
+  test("alternates: a static route's static metadata, or the llms entry naming the page", async () => {
+    const resolve = resolverOf({
+      "/about": route({ view, metadata: { title: "About", alternates: ["en", "de"] } }),
+      "/legal": route({ view, metadata: { alternates: ["en"] }, llms: { alternates: false } }), // the entry wins
+      "/live": route({ view, metadata: () => ({ alternates: ["en"] }) }), // a metadata fn needs data: unknown here
+      "/docs/[slug]": route({
+        view,
+        llms: [{ path: "/docs/intro", alternates: ["en"] }, { path: "/docs/guide" }],
+      }),
+    });
+    expect(await collectSitemapPages(["/about", "/legal", "/live", "/docs/[slug]"], resolve)).toEqual([
+      { path: "/about", alternates: ["en", "de"] },
+      { path: "/legal", alternates: false },
+      { path: "/live" },
+      { path: "/docs/intro", alternates: ["en"] },
+      { path: "/docs/guide" },
+    ]);
+  });
+
   test("static build with i18n: locale-prefixed staticPaths are skipped; canonical llms pages stay", async () => {
     const pages = await collectSitemapPages(["/", "/docs/[slug]"], docs(), { staticPaths: true, i18n: true });
     expect(pages.map((p) => p.path)).toEqual(["/", "/docs/intro"]);

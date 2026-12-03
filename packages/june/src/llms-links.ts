@@ -61,17 +61,23 @@ export async function collectLlmsLinks(origin: string, routes: string[], resolve
 // prerender, the one place the route contract runs them. Even then they're
 // skipped under i18n: they arrive locale-prefixed, while the sitemap derives
 // each page's locale variants from its canonical path.
+// Which of those variants exist is the page's to say (#406), from what is known
+// without a load: a static route's static `metadata.alternates`, or `alternates`
+// on the `llms` entry that names the page (the only word a dynamic page has
+// here, and it wins on a static route too). Unsaid → every locale.
 export async function collectSitemapPages(
   routes: string[],
   resolve: RouteResolver,
   opts: { i18n?: boolean; staticPaths?: boolean } = {},
 ): Promise<SitemapPage[]> {
   const pages = new Map<string, SitemapPage>();
-  const add = (path: string, lastModified?: string | Date) => {
+  const add = (path: string, lastModified?: string | Date, alternates?: false | string[]) => {
     const key = path === "/" ? "/" : path.replace(/\/+$/, "");
-    const prev = pages.get(key);
-    if (!prev) pages.set(key, lastModified ? { path: key, lastModified } : { path: key });
-    else if (lastModified && !prev.lastModified) prev.lastModified = lastModified;
+    const page = pages.get(key) ?? { path: key };
+    pages.set(key, page);
+    // first word wins, per field: a page listed twice keeps what it already said
+    if (lastModified && !page.lastModified) page.lastModified = lastModified;
+    if (alternates !== undefined && page.alternates === undefined) page.alternates = alternates;
   };
   for (const route of routes) {
     const resolved = await resolve(route);
@@ -83,10 +89,13 @@ export async function collectSitemapPages(
     // A static route is exactly one URL — its own. An entry naming another path
     // (an llms.txt pointer elsewhere) is not a page this route serves.
     if (!dynamic) {
-      add(route, entries.find((e) => (e.path ?? route) === route)?.lastModified);
+      const own = entries.find((e) => (e.path ?? route) === route);
+      // Static metadata only: a metadata FUNCTION needs loader data we don't run here.
+      const meta = typeof def.metadata === "object" ? def.metadata : undefined;
+      add(route, own?.lastModified, own?.alternates ?? meta?.alternates);
       continue;
     }
-    for (const e of entries) if (e.path) add(e.path, e.lastModified);
+    for (const e of entries) if (e.path) add(e.path, e.lastModified, e.alternates);
     if (opts.staticPaths && !opts.i18n && def.staticPaths) {
       const sp = typeof def.staticPaths === "function" ? await def.staticPaths() : def.staticPaths;
       for (const p of sp) add(p);
