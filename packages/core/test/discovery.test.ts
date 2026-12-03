@@ -256,6 +256,23 @@ describe("sitemapXml()", () => {
     expect(urlOf(xml, "/none")).toEqual(["<url>", `<loc>${ORIGIN}/none</loc>`]);
   });
 
+  // A prefixed default locale lives at /en/…; the bare path negotiates a locale,
+  // which for a narrowed page can be one it doesn't exist in.
+  test("with a prefixed default locale, a narrowed page's <loc> is a locale URL, never the negotiating bare path", () => {
+    const i18n = {
+      defaultLocale: "en",
+      prefixDefaultLocale: true,
+      locales: { en: {}, de: { path: "/de" } },
+    };
+    const locs = (pages: Array<string | { path: string; alternates?: false | string[] }>) =>
+      [...sitemapXml(ORIGIN, pages, i18n).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs([{ path: "/page", alternates: ["en"] }])).toEqual([`${ORIGIN}/en/page`]);
+    expect(locs([{ path: "/page", alternates: ["en", "de"] }])).toEqual([`${ORIGIN}/en/page`]);
+    expect(locs([{ path: "/page", alternates: ["de"] }])).toEqual([`${ORIGIN}/de/page`]);
+    // a page in every locale keeps the bare path: whatever it negotiates exists
+    expect(locs(["/page"])).toEqual([`${ORIGIN}/page`]);
+  });
+
   test("a page's lastModified becomes <lastmod>; a bad value is dropped, never emitted", () => {
     const xml = sitemapXml(ORIGIN, [
       { path: "/a", lastModified: "2026-09-27" },

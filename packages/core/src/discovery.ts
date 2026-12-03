@@ -211,11 +211,14 @@ export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, 
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
       if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
       const alternates = localeAlternates(i18n, r, { currentHost: host, protocol, only });
-      // <loc> is the default locale's URL. A page that narrowed its locales and
-      // left the default out has no page there: its first locale's URL is the one
-      // that exists (x-default is only present when the default locale is).
-      const hasDefault = alternates.length === 0 || alternates.some((a) => a.hreflang === "x-default");
-      const loc = `<loc>${xmlEscape(hasDefault ? origin + r : abs(alternates[0]!.href))}</loc>`;
+      // <loc> is the canonical path: the default locale's URL, or with a prefixed
+      // default the bare path that negotiates one. Either is safe while the page
+      // exists in every locale. A page that narrowed its locales names one of the
+      // URLs it listed instead: the default locale's (x-default, present only when
+      // that locale is in the set), else its first locale's. The canonical path
+      // could be a locale the page isn't in, or negotiate one.
+      const listed = Array.isArray(only) ? (alternates.find((a) => a.hreflang === "x-default") ?? alternates[0]) : undefined;
+      const loc = `<loc>${xmlEscape(listed ? abs(listed.href) : origin + r)}</loc>`;
       const lines = [
         loc,
         ...(lastmod ? [lastmod] : []),
