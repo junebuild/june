@@ -13,9 +13,10 @@
 //     the function that strips the prefix off an inbound request. llms.txt links
 //     it as written; the sitemap files it under its route path and never
 //     prefixes it a second time. Any other path is a route path.
-//   • pageLocales: which locales each page exists in, one answer per page. A
-//     page that narrowed them is named by the one URL localePageHref picks, in
-//     the sitemap's <loc> and in its llms.txt link alike.
+//   • pageLocales: which locales each page exists in, one answer per page. The
+//     sitemap lists the page once per locale URL (localePageHrefs, #417);
+//     llms.txt, single-language, links a page that narrowed its locales at the
+//     first of those URLs (localePageHref).
 // The cost of reading a prefix as a locale: a route path whose first segment IS
 // a locale's prefix (a page with the slug "en" beside a locale at "/en") can no
 // longer be listed by that bare path. It is listed by a locale URL ("/en/en").
@@ -207,7 +208,8 @@ export async function collectLlmsLinks(
 // skipped under i18n, where they arrive as every locale × page: an i18n app's
 // sitemap is still its `llms` entries' to list.
 // Each page is filed under its route path (locate) with the locales it exists in
-// (pageLocales); sitemapXml derives the <loc> and hreflang links from those.
+// (pageLocales); sitemapXml derives its <url> entries, one per locale URL, and
+// their hreflang links from those.
 // `opts.host` is the sitemap's own host.
 export async function collectSitemapPages(
   routes: string[],

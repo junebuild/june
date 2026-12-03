@@ -285,8 +285,21 @@ export function localeAlternates(
   return out;
 }
 
-// The ONE URL that names a page where only one fits: a sitemap <loc>, an llms.txt
-// link. Root-relative on this host, absolute when it has to leave it.
+// The locales among `locales` that live on `host`. A locale with a domain lives
+// there. One without lives on the default origin, which is any host that is no
+// locale's domain; it is NOT on example.fr just because localeHref has no origin
+// to give it there and returns it root-relative. Compared the way localeHref
+// compares, so "here" and root-relative agree.
+function localesOnHost(i18n: I18nConfig, locales: string[], currentHost?: string): string[] {
+  const host = currentHost?.toLowerCase();
+  const domainOf = (locale: string) => i18n.locales[locale]!.domain?.toLowerCase();
+  const onLocaleDomain = Object.keys(i18n.locales).some((l) => domainOf(l) !== undefined && domainOf(l) === host);
+  return locales.filter((l) => (domainOf(l) ? domainOf(l) === host : !onLocaleDomain));
+}
+
+// The ONE URL that names a page where only one fits: an llms.txt link, the first
+// of a page's sitemap entries. Root-relative on this host, absolute when it has
+// to leave it.
 //
 // That is `routePath` itself for a page that named no locale (`only` absent,
 // false, or a list with no name the table has): the bare path, which is the
@@ -302,10 +315,7 @@ export function localeAlternates(
 // for every surface, so the sitemap and llms.txt can't name different URLs for
 // the same page (#412).
 //
-// "On this host" is the locale's domain when it has one. A locale without one
-// lives on the default origin, which is any host that is no locale's domain; it
-// is NOT on example.fr just because localeHref has no origin to give it there
-// and returns it root-relative.
+// "On this host" is localesOnHost's answer.
 //
 // Every URL this returns for a narrowed page pins a listed locale, the bare path
 // included: matchPinnedLocale reads an unprefixed default locale's bare path as
@@ -319,13 +329,47 @@ export function localePageHref(
   const only = new Set(opts.only.map((l) => l.toLowerCase()));
   const listed = Object.keys(i18n.locales).filter((l) => only.has(l.toLowerCase()));
   if (listed.length === 0) return routePath;
-  // Compared the way localeHref compares, so "here" and root-relative agree.
-  const host = opts.currentHost?.toLowerCase();
-  const domainOf = (locale: string) => i18n.locales[locale]!.domain?.toLowerCase();
-  const onLocaleDomain = Object.keys(i18n.locales).some((l) => domainOf(l) !== undefined && domainOf(l) === host);
-  const here = listed.filter((l) => (domainOf(l) ? domainOf(l) === host : !onLocaleDomain));
+  const here = localesOnHost(i18n, listed, opts.currentHost);
   const href = (locale: string) => localeHref(i18n, routePath, locale, opts);
   if (here.some((l) => href(l) === routePath)) return routePath;
   const pick = (from: string[]) => (from.includes(i18n.defaultLocale) ? i18n.defaultLocale : from[0]!);
   return href(pick(here.length ? here : listed));
+}
+
+// EVERY URL a page has on this host, one per locale it exists in: the page's
+// sitemap entries (#417). A sitemap submits URLs, so a page in three locales is
+// three of them, each a <url> of its own with the same hreflang links. Listing
+// one and leaving the rest as its alternates submitted a third of the site.
+//
+// localePageHref's URL comes first, so a page that has one URL keeps it and the
+// order is stable; then each locale the page exists in (`only`, or every locale
+// when it named none), in the table's order, where that locale lives on this
+// host. A locale on another domain is that domain's sitemap's to list: a <loc>
+// outside the sitemap's host is one crawlers ignore. It is listed here only
+// when the page has no URL on this host at all, which is localePageHref's
+// fallback. A page with `only: false` asked for no locale links and stays the
+// one URL it is.
+//
+// Where no locale owns the bare path (every locale has a prefix), a page that
+// named no locale keeps that path as an entry beside its locale URLs: it was
+// the page's entry before, and on a server it still answers, negotiating.
+// `pinnedOnly` leaves it out. A static() build writes a page's files at its
+// locale URLs and nowhere else, so there the bare path is a 404, and the page
+// that would be left with no entry at all (`only: false`) is listed at each
+// locale's URL, which is where its files are.
+export function localePageHrefs(
+  i18n: I18nConfig,
+  routePath: string,
+  opts: { currentHost?: string; protocol?: string; only?: false | readonly string[]; pinnedOnly?: boolean } = {},
+): string[] {
+  const first = localePageHref(i18n, routePath, opts);
+  const href = (locale: string) => localeHref(i18n, routePath, locale, opts);
+  const here = (locales: string[]) => localesOnHost(i18n, locales, opts.currentHost).map(href);
+  const only = opts.only && new Set(opts.only.map((l) => l.toLowerCase()));
+  const listed = Object.keys(i18n.locales).filter((l) => !only || only.has(l.toLowerCase()));
+  const hrefs = [...new Set(opts.only === false ? [first] : [first, ...here(listed)])];
+  if (!opts.pinnedOnly) return hrefs;
+  // An absolute URL is a locale's own domain; a path has to pin a locale here.
+  const pinned = hrefs.filter((h) => !h.startsWith("/") || matchPinnedLocale(i18n, opts.currentHost ?? "", h) !== null);
+  return pinned.length ? pinned : [...new Set(here(Object.keys(i18n.locales)))];
 }

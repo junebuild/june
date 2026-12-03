@@ -385,8 +385,8 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
     test(name, async () => {
       const { get, locs, hreflangs, links: llmsLinks } = site(llms);
 
-      expect(await locs()).toEqual(["/zh-tw/only-in-zh", "/zh-tw/everywhere"]);
-      // each locale's URL once, plus x-default at the default locale's
+      // one <url> per locale URL of each page (#417): everything the file names
+      expect(await locs()).toEqual(sitemapPaths);
       expect([...new Set(await hreflangs())].sort()).toEqual([...sitemapPaths].sort());
       expect(await llmsLinks()).toEqual(links);
 
@@ -418,7 +418,7 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
     );
 
     const published = ["/only-in-en", "/de/only-in-de", "/everywhere", "/de/everywhere", "/ja/everywhere"];
-    expect(await locs()).toEqual(["/only-in-en", "/de/only-in-de", "/everywhere"]);
+    expect(await locs()).toEqual(published); // one <url> per locale URL (#417)
     expect([...new Set(await hreflangs())].sort()).toEqual([...published].sort());
     expect(await links()).toEqual(["/only-in-en.md", "/de/only-in-de.md", "/everywhere.md"]);
 

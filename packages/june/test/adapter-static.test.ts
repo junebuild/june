@@ -235,6 +235,51 @@ describe("staticSite() — staticPaths feed prerender AND the sitemap (no i18n)"
   });
 });
 
+// #417: with i18n the sitemap lists a page once per locale. On a static host a
+// listed URL is a file or a 404, so the list has to be the prerendered set.
+describe("staticSite() — the sitemap lists each locale's URL of a page, and only files", () => {
+  const PKG_DIR = fileURLToPath(new URL("..", import.meta.url));
+  const dirs: string[] = [];
+  afterAll(async () => {
+    for (const d of dirs) await rm(d, { recursive: true, force: true });
+  });
+  const build = async (locales: string) => {
+    const root = await mkdtemp(join(PKG_DIR, ".tmp-static-locs-"));
+    const outDir = await mkdtemp(join(tmpdir(), "june-static-locs-"));
+    dirs.push(root, outDir);
+    const files: Record<string, string> = {
+      "june.config.ts":
+        `export default { site: { name: "L", url: "https://l.example" }, ` +
+        `i18n: { defaultLocale: "en", locales: ${locales} }, deploy: { target: "static" } };\n`,
+      "app/page.tsx": "export default function Home(){return <main>home</main>;}\n",
+      "app/about/page.tsx": "export default function About(){return <main>about</main>;}\n",
+    };
+    for (const [rel, body] of Object.entries(files)) {
+      await mkdir(dirname(join(root, rel)), { recursive: true });
+      await writeFile(join(root, rel), body);
+    }
+    const r = await juneBuild(root, { outDir });
+    const xml = await readFile(join(outDir, "static", "sitemap.xml"), "utf8");
+    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
+    const file = (path: string) => join(outDir, "static", path === "/" ? "index.html" : `${path.slice(1)}/index.html`);
+    return { locs, prerendered: r.prerendered, missing: locs.filter((p) => !existsSync(file(p))) };
+  };
+
+  test("an unprefixed default locale: the bare path and each prefixed URL", async () => {
+    const { locs, prerendered, missing } = await build(`{ en: {}, de: { path: "/de" } }`);
+    expect(locs.sort()).toEqual(["/", "/about", "/de", "/de/about"]);
+    expect(locs.sort()).toEqual([...prerendered].sort());
+    expect(missing).toEqual([]);
+  });
+
+  test("every locale under a prefix: each locale's URL, and no bare path the build never wrote", async () => {
+    const { locs, prerendered, missing } = await build(`{ en: { path: "/en" }, de: { path: "/de" } }`);
+    expect(locs.sort()).toEqual(["/de", "/de/about", "/en", "/en/about"]);
+    expect(locs.sort()).toEqual([...prerendered].sort());
+    expect(missing).toEqual([]);
+  });
+});
+
 describe("staticSite() — a locale on its own domain", () => {
   const PKG_DIR = fileURLToPath(new URL("..", import.meta.url));
   let root: string | undefined;

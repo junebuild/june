@@ -6,7 +6,7 @@ import { ACTION_REGISTRY } from "./agent";
 import { apiActionPath, isRoutableActionId, OPENAPI_MEDIA_TYPE } from "./api";
 import type { AgentConfig, SiteConfig } from "./config";
 import { withBasePath, type DocumentConfig } from "./document";
-import { localeAlternates, localePageHref, type I18nConfig } from "./i18n";
+import { localeAlternates, localePageHrefs, type I18nConfig } from "./i18n";
 import { fitCardText, mcpServerIdentity, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./mcp";
 
 function toolNames() {
@@ -196,31 +196,41 @@ function w3cDate(v: string | Date | undefined): string | undefined {
 const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function sitemapXml(origin: string, routes: Array<string | SitemapPage>, i18n?: I18nConfig) {
+// `opts.staticBuild`: the file is being prerendered for a static host, where a
+// URL is a file or a 404. Under i18n that leaves out a bare path no locale owns
+// (localePageHrefs' `pinnedOnly`): a server negotiates a language there, but a
+// static() build writes nothing at it.
+export function sitemapXml(
+  origin: string,
+  routes: Array<string | SitemapPage>,
+  i18n?: I18nConfig,
+  opts: { staticBuild?: boolean } = {},
+) {
   const pages = routes
     .map((r) => (typeof r === "string" ? { path: r } : r))
     .filter((p) => !p.path.includes("[")); // skip dynamic templates
-  // With i18n, each page carries xhtml:link rel="alternate" hreflang for its
-  // locale variants (the SEO content surface; llms.txt / /mcp stay canonical).
+  // With i18n, a page is one <url> per locale URL it has on this host
+  // (localePageHrefs), and each carries the same xhtml:link rel="alternate"
+  // hreflang set: the form Google documents for localized pages in a sitemap.
+  // One <url> per page left every other locale's URL out of the submitted set,
+  // present only as an alternate of the one that was listed (#417). This is the
+  // SEO content surface; llms.txt / /mcp stay canonical.
   const host = i18n ? new URL(origin).host : "";
   const protocol = i18n ? new URL(origin).protocol.replace(":", "") : "";
   const abs = (href: string) => (href.startsWith("http") ? href : `${origin}${href}`);
   const urls = pages
-    .map(({ path: r, lastModified, alternates: only }) => {
+    .flatMap(({ path: r, lastModified, alternates: only }) => {
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
-      if (!i18n) return `  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`;
+      if (!i18n) return [`  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`];
       const at = { currentHost: host, protocol, only };
-      const alternates = localeAlternates(i18n, r, at);
-      // <loc> is the page's one URL (localePageHref): its path, unless the page
-      // narrowed its locales and left that path out, then a URL it did list.
-      const loc = `<loc>${xmlEscape(abs(localePageHref(i18n, r, at)))}</loc>`;
-      const lines = [
-        loc,
-        ...(lastmod ? [lastmod] : []),
-        ...alternates.map((a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`),
-      ];
-      return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
+      const links = localeAlternates(i18n, r, at).map(
+        (a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`,
+      );
+      return localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild }).map((href) => {
+        const lines = [`<loc>${xmlEscape(abs(href))}</loc>`, ...(lastmod ? [lastmod] : []), ...links];
+        return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
+      });
     })
     .join("\n");
   const ns =

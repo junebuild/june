@@ -144,13 +144,13 @@ export type RouteDefinition<TData = unknown> = {
 //   • lastModified when the page's content last changed (a W3C date/datetime string
 //                 like "2026-09-27", or a Date) → the page's sitemap <lastmod>.
 //                 Absent → no <lastmod>; June never substitutes the build time.
-//   • alternates  the i18n locales the page exists in → its sitemap hreflang links
-//                 (see Metadata.alternates, which says the same for the page's
+//   • alternates  the i18n locales the page exists in → its sitemap entries, one
+//                 <url> per locale URL, and their hreflang links (see
+//                 Metadata.alternates, which says the same for the page's
 //                 <head>). Absent → a static route's static metadata.alternates;
 //                 on a dynamic route, the locales whose URLs its entries list;
 //                 else every locale. llms.txt stays single-language, and links
-//                 a narrowed page at the one URL the sitemap's <loc> names
-//                 (localePageHref).
+//                 a narrowed page at the first of those URLs (localePageHref).
 // The same entries enumerate a dynamic route's pages for /sitemap.xml (at
 // runtime the only source: staticPaths stay build-only). So `llms = false`
 // keeps a STATIC route in the sitemap, but on a DYNAMIC route drops its pages

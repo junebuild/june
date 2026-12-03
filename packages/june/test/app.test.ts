@@ -386,7 +386,7 @@ describe("generated routes in .june/routes/ (dev/build parity)", () => {
   });
 
   // (the static-build + i18n staticPaths skip is covered in llms-links.test.ts)
-  test("with i18n, canonical llms pages get locale alternates; prefixed staticPaths never become <loc>s", async () => {
+  test("with i18n, a canonical llms page is a <url> per locale with locale alternates; staticPaths add none", async () => {
     const root = fixture({
       "app/page.tsx": "export default function Home(){return <main>home</main>;}\n",
       "app/docs/[slug]/page.tsx":
@@ -398,10 +398,14 @@ describe("generated routes in .june/routes/ (dev/build parity)", () => {
     const i18n = { defaultLocale: "en", locales: { en: {}, de: { path: "/de" } } };
     const app = createApp({ appDir: join(root, "app"), config: { i18n } });
     const xml = await (await app.fetch(new Request("http://june.test/sitemap.xml"))).text();
-    expect(xml).toContain("<loc>http://june.test/docs/intro</loc>");
     expect(xml).toContain('<xhtml:link rel="alternate" hreflang="de" href="http://june.test/de/docs/intro"/>');
-    // staticPaths never become <loc>s under i18n: neither a prefixed copy nor a static-only page
-    expect(xml).not.toContain("<loc>http://june.test/de/docs/intro</loc>");
+    // the page the llms entry listed, once per locale (#417); the home the same
+    expect([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname).sort()).toEqual(
+      ["/", "/de", "/de/docs/intro", "/docs/intro"].sort(),
+    );
+    // staticPaths add nothing under i18n: the prefixed copy is the listed page's
+    // own German URL, once, and a static-only page stays out
+    expect(xml.match(/<loc>http:\/\/june\.test\/de\/docs\/intro<\/loc>/g)).toHaveLength(1);
     expect(xml).not.toContain("only-static");
   });
 

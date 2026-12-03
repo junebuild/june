@@ -14,6 +14,23 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+### Added
+
+- `@junejs/core/i18n` exports `localePageHrefs`: every URL a page has on a host, one per
+  locale it exists in (#417).
+
+### Fixed
+
+- With `i18n`, `/sitemap.xml` listed one `<url>` per page, so only one locale's URL of the
+  page was a `<loc>` and the others were in the file only as its `hreflang` alternates. A
+  page is now one `<url>` per locale URL, each with the same `hreflang` links, the form
+  Google documents for localized pages. A locale on its own domain is linked but is not a
+  `<loc>`: that domain serves its own sitemap. On a server nothing is removed, and the
+  sitemap gets longer by about one entry per page per locale (#417).
+- A `static()` build with every locale under a path prefix listed a page's bare path
+  (`/about`) in `sitemap.xml`, where the build writes no file. It lists the locale URLs
+  (`/en/about`, `/de/about`), which are the files that exist (#417).
+
 ## [0.2.5] - 2026-12-03
 
 One behaviour change in `i18n` routing.
