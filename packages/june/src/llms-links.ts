@@ -20,7 +20,7 @@
 // a locale's prefix (a page with the slug "en" beside a locale at "/en") can no
 // longer be listed by that bare path. It is listed by a locale URL ("/en/en").
 import type { LlmsLink, SitemapPage } from "@junejs/core/discovery";
-import { type I18nConfig, localeHref, localePageHref, matchPinnedLocale } from "@junejs/core/i18n";
+import { type I18nConfig, localePageHref, matchPinnedLocale } from "@junejs/core/i18n";
 import type { BrandedRoute, LlmsEntry, Metadata } from "@junejs/core/route";
 
 import type { RouteResolver } from "./pipeline";
@@ -71,13 +71,14 @@ async function listRoutes(routes: string[], resolve: RouteResolver): Promise<Lis
 //   • a bare path on a locale's own domain → that domain's locale;
 //   • a bare path on the default origin → the default locale when it is
 //     unprefixed there; otherwise none, the path only negotiates.
+// These are the request pipeline's own answers (matchPinnedLocale), so a path
+// is read here as the locale it will be served in.
 function locate(site: Site, path: string): { key: string; locale?: string; prefixed: boolean } {
   const { i18n, host = "" } = site;
   if (!i18n) return { key: trim(path), prefixed: false };
   const match = matchPinnedLocale(i18n, host, path);
-  if (match) return { key: trim(match.pathname), locale: match.locale, prefixed: match.pathname !== path };
-  const bareDefault = localeHref(i18n, "/", i18n.defaultLocale, { currentHost: host }) === "/";
-  return { key: trim(path), locale: bareDefault ? i18n.defaultLocale : undefined, prefixed: false };
+  if (!match) return { key: trim(path), prefixed: false };
+  return { key: trim(match.pathname), locale: match.locale, prefixed: match.pathname !== path };
 }
 
 // The entries of a static route that describe its own page: one with no path, or

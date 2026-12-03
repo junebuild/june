@@ -27,15 +27,17 @@ export type I18nConfig = {
   // Each locale declares its URL home; the same table drives inbound resolution
   // AND outbound localeHref (symmetric by construction).
   locales: Record<string, LocaleConfig>;
-  // false (default): the default locale is unprefixed/canonical at "/".
+  // false (default): the default locale is unprefixed/canonical at "/", so a bare
+  // path is its URL and pins it, whatever language the reader asks for.
   // true: the default locale also lives under "/<defaultLocale>"; a bare path is
   // ambiguous and negotiates.
   prefixDefaultLocale?: boolean;
-  // Called ONLY for the ambiguous case (the URL pins no locale — a bare path on
-  // the default origin). Return a locale to force it, undefined to fall through
-  // to built-in negotiation (Accept-Language → cookie → defaultLocale). A config
-  // hook, not _middleware: locale resolution must run before routing and feed
-  // ctx.locale — the framework does that; the hook only picks the locale.
+  // Called ONLY for the ambiguous case (the URL pins no locale: a bare path where
+  // the default locale is prefixed or on another domain). Return a locale to
+  // force it, undefined to fall through to built-in negotiation (cookie →
+  // Accept-Language → defaultLocale). A config hook, not _middleware: locale
+  // resolution must run before routing and feed ctx.locale — the framework does
+  // that; the hook only picks the locale.
   resolveLocale?: (req: { url: URL; headers: Headers }) => string | undefined;
 };
 
@@ -47,8 +49,9 @@ export type LocaleMatch = {
   // The route pathname with the locale's domain/path stripped — what the router
   // matches. ("/de/about" under locale `de {path:"/de"}` → "/about".)
   pathname: string;
-  // true when the URL itself pinned the locale (domain or path); false when it
-  // was negotiated (the ambiguous bare-path case).
+  // true when the URL itself pinned the locale (its domain, its path prefix, or
+  // the bare path of an unprefixed default locale); false when it was negotiated
+  // (a bare path that is no locale's URL).
   pinned: boolean;
 };
 
@@ -80,8 +83,20 @@ function stripPrefix(pathname: string, p: string): string {
 const hostNoPort = (host: string): string => host.toLowerCase().split(":")[0]!;
 
 // INBOUND, URL-pinned only. Returns the locale the URL itself pins (by domain or
-// path), or null when the URL is ambiguous (a bare path on the default origin →
-// the caller negotiates). This is the non-overridable routing contract.
+// path), or null when the URL is ambiguous (a bare path that is no locale's URL
+// → the caller negotiates). This is the non-overridable routing contract.
+//
+// A bare path on the default origin IS a locale's URL when the default locale is
+// unprefixed there: it is the address localeHref gives that locale, the one its
+// hreflang link, the sitemap, llms.txt and a static() build's file all publish.
+// So it pins the default locale like any prefix pins. It used to negotiate
+// instead, which made one URL several pages: a page that exists only in the
+// default locale answered 404 to a reader who asked for another language, at the
+// very address published for it, and a cache keyed by URL could hand one
+// reader's language to the next.
+// A bare path is ambiguous only where it has no owner: the default locale is
+// prefixed (`prefixDefaultLocale`, or its own `path`) or lives on a domain that
+// isn't this host.
 export function matchPinnedLocale(
   i18n: I18nConfig,
   host: string,
@@ -102,16 +117,20 @@ export function matchPinnedLocale(
     return { locale: base, pathname, pinned: true };
   }
 
-  // Not a declared domain → the default origin. Only a NON-EMPTY path prefix pins
-  // here; a bare path ("" would match every locale) is ambiguous → null.
+  // Not a declared domain → the default origin. A path prefix pins its locale;
+  // any other path is the unprefixed default locale's, when there is one here.
   const onDefaultOrigin = entries.filter((name) => !i18n.locales[name]!.domain);
   const matched = longestUnder(i18n, onDefaultOrigin, pathname, /* requirePrefix */ true);
-  return matched;
+  if (matched) return matched;
+  const unprefixedDefault =
+    onDefaultOrigin.includes(i18n.defaultLocale) && effectivePath(i18n, i18n.defaultLocale) === "";
+  return unprefixedDefault ? { locale: i18n.defaultLocale, pathname, pinned: true } : null;
 }
 
 // Among `names`, the locale whose effectivePath is the LONGEST prefix of pathname
 // (so "/zh/tw" beats "/zh"). With requirePrefix, the empty "" prefix is excluded
-// (used on the default origin, where "" is the ambiguous case, not a pin).
+// (used on the default origin, where a prefix is tried first and "" is left to
+// the caller: only the default locale may own the bare path there).
 function longestUnder(
   i18n: I18nConfig,
   names: string[],
@@ -270,11 +289,12 @@ export function localeAlternates(
 // link. Root-relative on this host, absolute when it has to leave it.
 //
 // That is `routePath` itself for a page that named no locale (`only` absent,
-// false, or a list with no name the table has): the bare path, which is a
-// locale's own URL or negotiates one, and whatever it negotiates exists. A page
-// that narrowed its locales keeps `routePath` only when it is the URL of a
-// listed locale on this host. Otherwise that path is a locale the page isn't in,
-// or one that pins nothing, so the answer is a listed URL instead, by this order:
+// false, or a list with no name the table has): the bare path, which is the
+// unprefixed default locale's own URL or negotiates one, and whatever it
+// negotiates exists. A page that narrowed its locales keeps `routePath` only
+// when it is the URL of a listed locale on this host. Otherwise that path is a
+// locale the page isn't in, or one that pins nothing, so the answer is a listed
+// URL instead, by this order:
 //   1. on this host, the default locale's, else the first listed locale's;
 //   2. on another host, the same choice.
 // This host first, because a sitemap <loc> elsewhere is one crawlers ignore, and
@@ -287,9 +307,9 @@ export function localeAlternates(
 // is NOT on example.fr just because localeHref has no origin to give it there
 // and returns it root-relative.
 //
-// What this can't do: with an unprefixed default locale, the default's URL is
-// the bare path, and a bare path still negotiates for a reader who asks for
-// another configured language. No URL pins that locale, so none is picked.
+// Every URL this returns for a narrowed page pins a listed locale, the bare path
+// included: matchPinnedLocale reads an unprefixed default locale's bare path as
+// that locale, so the address published for a page answers every reader.
 export function localePageHref(
   i18n: I18nConfig,
   routePath: string,
