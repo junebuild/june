@@ -6,14 +6,19 @@
 // so an agent reads the page rather than its HTML (llmstxt.org's recommendation).
 //
 // The same entries enumerate /sitemap.xml, so under i18n both files must read a
-// `path` the same way or one of them publishes URLs that 404 (#412):
-//   • a path that carries a locale's prefix on this host ("/en/post") is that
-//     locale's URL of the page, recognised by the function that strips the prefix
-//     off an inbound request (matchPinnedLocale). llms.txt links it as written;
-//     the sitemap files it under its route path ("/post") and never prefixes it
-//     a second time;
-//   • any other path is a route path. A page that narrowed its locales is then
-//     named by the one URL localePageHref picks, in both files.
+// `path` the same way or one of them publishes URLs that 404 (#412). Two
+// functions here are that shared reading, and both collectors go through them:
+//   • locate: which page a path names. A path under a locale's prefix on this
+//     host ("/en/post") is that locale's URL of the page "/post", recognised by
+//     the function that strips the prefix off an inbound request. llms.txt links
+//     it as written; the sitemap files it under its route path and never
+//     prefixes it a second time. Any other path is a route path.
+//   • pageLocales: which locales each page exists in, one answer per page. A
+//     page that narrowed them is named by the one URL localePageHref picks, in
+//     the sitemap's <loc> and in its llms.txt link alike.
+// The cost of reading a prefix as a locale: a route path whose first segment IS
+// a locale's prefix (a page with the slug "en" beside a locale at "/en") can no
+// longer be listed by that bare path. It is listed by a locale URL ("/en/en").
 import type { LlmsLink, SitemapPage } from "@junejs/core/discovery";
 import { type I18nConfig, localeHref, localePageHref, matchPinnedLocale } from "@junejs/core/i18n";
 import type { BrandedRoute, LlmsEntry, Metadata } from "@junejs/core/route";
@@ -25,6 +30,10 @@ const DEFAULT_SECTION = "Pages";
 const trim = (path: string) => (path === "/" ? "/" : path.replace(/\/+$/, ""));
 
 type Alternates = false | string[] | undefined;
+
+// Where the files are published: the locale table and the host they answer on,
+// which decides the prefixes served here. No host → read as the default origin.
+type Site = { i18n?: I18nConfig; host?: string };
 
 type Listed = {
   route: string;
@@ -56,42 +65,76 @@ async function listRoutes(routes: string[], resolve: RouteResolver): Promise<Lis
   return listed;
 }
 
-// Which locales each static route's page exists in (#406), from what is known
-// without a load: `alternates` on its own `llms` entry, else on its static
-// metadata; undefined → every locale. A static route wins its URL over a [param]
-// match, so this is the page's word alone, whichever route is listed first: a
-// dynamic entry naming the same path describes a page that route never renders.
-function staticAlternates(listed: Listed[]): Map<string, Alternates> {
-  const served = new Map<string, Alternates>();
+// The page an entry `path` names: `key`, its route path, and under i18n the
+// locale whose URL the path is on this host.
+//   • under a locale's prefix → that locale, the prefix stripped (`prefixed`);
+//   • a bare path on a locale's own domain → that domain's locale;
+//   • a bare path on the default origin → the default locale when it is
+//     unprefixed there; otherwise none, the path only negotiates.
+function locate(site: Site, path: string): { key: string; locale?: string; prefixed: boolean } {
+  const { i18n, host = "" } = site;
+  if (!i18n) return { key: trim(path), prefixed: false };
+  const match = matchPinnedLocale(i18n, host, path);
+  if (match) return { key: trim(match.pathname), locale: match.locale, prefixed: match.pathname !== path };
+  const bareDefault = localeHref(i18n, "/", i18n.defaultLocale, { currentHost: host }) === "/";
+  return { key: trim(path), locale: bareDefault ? i18n.defaultLocale : undefined, prefixed: false };
+}
+
+// Which locales each listed page exists in (#406), keyed by route path, from
+// what is known without a load. undefined → every locale.
+//   • A static route's page: `alternates` on its own `llms` entry, else on its
+//     static metadata. It wins its URL over a [param] match, so this is the
+//     page's word alone, whichever route is listed first: a dynamic entry naming
+//     the same path describes a page that route never renders.
+//   • A dynamic route's page: the first `alternates` among the entries naming
+//     it. With none, entries that name the page by locale URL have said which
+//     locales it is in ("/en/post" and "/ja/post" → en, ja), so those are its
+//     set (#412). A bare path listed beside them adds the locale it is the URL
+//     of; where it only negotiates, the page is in every locale, as a bare path
+//     always meant. A bare path alone still says nothing.
+function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
+  const words = new Map<string, Alternates>();
   for (const { route, dynamic, entries, meta } of listed) {
     if (dynamic) continue;
     const own = entries?.find((e) => (e.path ?? route) === route);
-    served.set(trim(route), own?.alternates ?? meta?.alternates);
+    words.set(trim(route), own?.alternates ?? meta?.alternates);
   }
-  return served;
-}
-
-// An entry path that carries a locale's prefix on `host`: the locale, and the
-// route path under the prefix. null for a route path, and always without i18n.
-function prefixed(i18n: I18nConfig | undefined, host: string | undefined, path: string) {
-  const match = i18n && matchPinnedLocale(i18n, host ?? "", path);
-  return match && match.pathname !== path ? { locale: match.locale, routePath: trim(match.pathname) } : null;
+  const served = new Set(words.keys());
+  const named = new Map<string, { locales: string[]; prefixed: boolean; every: boolean }>();
+  for (const { dynamic, entries = [] } of listed) {
+    if (!dynamic) continue;
+    for (const entry of entries) {
+      if (!entry.path) continue;
+      const { key, locale, prefixed } = locate(site, entry.path);
+      if (served.has(key)) continue;
+      if (words.get(key) === undefined) words.set(key, entry.alternates); // the first word wins
+      const names = named.get(key) ?? { locales: [], prefixed: false, every: false };
+      named.set(key, names);
+      if (prefixed) names.prefixed = true;
+      if (locale === undefined) names.every = true;
+      else if (!names.locales.includes(locale)) names.locales.push(locale);
+    }
+  }
+  for (const [key, names] of named) {
+    if (words.get(key) === undefined && names.prefixed && !names.every) words.set(key, names.locales);
+  }
+  return words;
 }
 
 // `origin` is where the links are published: the public origin (plus basePath),
 // or just the basePath (or "") when no origin is known and they stay root-relative.
-// Its host decides which locale prefixes are served here and which locale URLs
-// have to be absolute; with no host, every locale on its own domain is absolute.
+// Under i18n its host is the one the links are read from: it decides which locale
+// prefixes are served here and which locale URLs have to be absolute.
 export async function collectLlmsLinks(
   origin: string,
   routes: string[],
   resolve: RouteResolver,
   i18n?: I18nConfig,
 ): Promise<LlmsLink[]> {
-  const site = URL.canParse(origin) ? new URL(origin) : undefined;
-  const at = { currentHost: site?.host, protocol: site?.protocol.replace(":", "") };
+  const published = URL.canParse(origin) ? new URL(origin) : undefined;
+  const site: Site = { i18n, host: published?.host };
   const listed = await listRoutes(routes, resolve);
-  const served = staticAlternates(listed);
+  const words = pageLocales(listed, site);
   const links: LlmsLink[] = [];
   const seen = new Set<string>();
   for (const { route, def, dynamic, entries: declared, meta } of listed) {
@@ -101,22 +144,29 @@ export async function collectLlmsLinks(
     for (const entry of entries) {
       const path = entry.path ?? (dynamic ? undefined : route);
       if (!path) continue; // a dynamic entry must name its page
-      // The page's address, and whether it is a home (whose markdown is index.md).
+      // The page's address, whether it is a home (whose markdown is index.md), and
+      // whether the address left this site for a locale's own domain.
       let href = path;
       let home = path === "/";
+      let elsewhere = false;
       if (i18n) {
+        const { key, prefixed } = locate(site, path);
         // A locale's own URL is linked as written; a route path, at the page's one URL.
-        const pinned = prefixed(i18n, at.currentHost, path);
-        if (pinned) home = pinned.routePath === "/";
+        if (prefixed) home = key === "/";
         else {
-          const key = trim(path);
-          const only = served.has(key) ? served.get(key) : entry.alternates;
-          href = localePageHref(i18n, path, { ...at, only });
+          // An entry naming no listed page (a static route's pointer) has only its own word.
+          const only = words.has(key) ? words.get(key) : entry.alternates;
+          href = localePageHref(i18n, path, {
+            currentHost: site.host,
+            protocol: published?.protocol.replace(":", ""),
+            only,
+          });
+          elsewhere = href !== path && !href.startsWith("/");
         }
       }
       if (def.md !== false) href = `${href.replace(/\/+$/, "")}${home ? "/index" : ""}.md`;
-      // A locale on another domain comes back absolute, and is not under our basePath.
-      const url = href.startsWith("/") ? origin + href : href;
+      // A locale on another domain is not under our origin or basePath.
+      const url = elsewhere ? href : origin + href;
       // dedupe on the FINAL url: "/a" and "/a/" both render /a.md, so they're one page
       if (seen.has(url)) continue;
       seen.add(url);
@@ -142,72 +192,42 @@ export async function collectLlmsLinks(
 // no entries, so its pages drop out of the runtime sitemap too.
 // `staticPaths` join in only when opts.staticPaths is set — the static() build's
 // prerender, the one place the route contract runs them. Even then they're
-// skipped under i18n: they arrive locale-prefixed, while the sitemap derives
-// each page's locale variants from its canonical path.
-// Which of those variants exist is the page's to say (#406), from what is known
-// without a load: a static route's word (staticAlternates), or `alternates` on
-// the `llms` entry that names a dynamic page. Unsaid → every locale, unless the
-// entries name the page by locale URL (#412): a route that lists "/en/post" and
-// "/ja/post" has said which locales the page is in, so those are its set. A bare
-// path listed beside them adds the default locale when that is the default's
-// URL here; where it negotiates instead, it means every locale as it always did.
-// `opts.host` is the sitemap's own host, where those prefixes are served.
+// skipped under i18n, where they arrive as every locale × page: an i18n app's
+// sitemap is still its `llms` entries' to list.
+// Each page is filed under its route path (locate) with the locales it exists in
+// (pageLocales); sitemapXml derives the <loc> and hreflang links from those.
+// `opts.host` is the sitemap's own host.
 export async function collectSitemapPages(
   routes: string[],
   resolve: RouteResolver,
   opts: { i18n?: I18nConfig; host?: string; staticPaths?: boolean } = {},
 ): Promise<SitemapPage[]> {
-  const { i18n, host } = opts;
+  const site: Site = { i18n: opts.i18n, host: opts.host };
   const listed = await listRoutes(routes, resolve);
-  const served = staticAlternates(listed);
   const pages = new Map<string, SitemapPage>();
-  // Per dynamic page: the locales its entries named by URL, and whether one
-  // named it by its bare route path.
-  const named = new Map<string, { locales: string[]; bare: boolean }>();
-  const pageAt = (key: string, lastModified?: string | Date) => {
+  const add = (key: string, lastModified?: string | Date) => {
     const page = pages.get(key) ?? { path: key };
     pages.set(key, page);
     // first date wins: a page listed twice keeps the one it already has
     if (lastModified && !page.lastModified) page.lastModified = lastModified;
-    return page;
-  };
-  // A page a dynamic route lists (or prerenders).
-  const add = (path: string, lastModified?: string | Date, alternates?: Alternates) => {
-    const pinned = prefixed(i18n, host, path);
-    const key = pinned ? pinned.routePath : trim(path);
-    const page = pageAt(key, lastModified);
-    if (served.has(key)) return; // a static route's page: its word, not this entry's
-    // first word wins, like the date
-    if (alternates !== undefined && page.alternates === undefined) page.alternates = alternates;
-    const names = named.get(key) ?? { locales: [], bare: false };
-    named.set(key, names);
-    if (!pinned) names.bare = true;
-    else if (!names.locales.includes(pinned.locale)) names.locales.push(pinned.locale);
   };
   for (const { route, def, dynamic, entries = [] } of listed) {
     // A static route is exactly one URL — its own. An entry naming another path
     // (an llms.txt pointer elsewhere) is not a page this route serves.
     if (!dynamic) {
-      const key = trim(route);
-      const page = pageAt(key, entries.find((e) => (e.path ?? route) === route)?.lastModified);
-      const alternates = served.get(key);
-      if (alternates !== undefined) page.alternates = alternates;
+      add(trim(route), entries.find((e) => (e.path ?? route) === route)?.lastModified);
       continue;
     }
-    for (const e of entries) if (e.path) add(e.path, e.lastModified, e.alternates);
-    if (opts.staticPaths && !i18n && def.staticPaths) {
+    for (const e of entries) if (e.path) add(locate(site, e.path).key, e.lastModified);
+    if (opts.staticPaths && !opts.i18n && def.staticPaths) {
       const sp = typeof def.staticPaths === "function" ? await def.staticPaths() : def.staticPaths;
-      for (const p of sp) add(p);
+      for (const p of sp) add(trim(p));
     }
   }
-  if (i18n) {
-    const defaultIsBare = localeHref(i18n, "/", i18n.defaultLocale, { currentHost: host }) === "/";
-    for (const [key, { locales, bare }] of named) {
-      const page = pages.get(key)!;
-      if (page.alternates !== undefined || locales.length === 0) continue;
-      if (!bare) page.alternates = locales;
-      else if (defaultIsBare) page.alternates = [...new Set([i18n.defaultLocale, ...locales])];
-    }
+  const words = pageLocales(listed, site);
+  for (const page of pages.values()) {
+    const alternates = words.get(page.path);
+    if (alternates !== undefined) page.alternates = alternates;
   }
   return [...pages.values()];
 }

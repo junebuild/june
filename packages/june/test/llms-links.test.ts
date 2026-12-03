@@ -182,6 +182,18 @@ describe("collectLlmsLinks", () => {
       expect(links.map((l) => l.url)).toEqual([`${ORIGIN}/de/docs/about.md`]);
     });
 
+    test("a page's locales are one answer for every entry naming it, the sitemap's answer", async () => {
+      const entries: LlmsEntry[] = [{ path: "/en/post", alternates: ["en"] }, { path: "/post" }];
+      // the bare entry is the same page: linked where the sitemap's <loc> is, not at a path that negotiates
+      expect(await urls(prefixedAll, entries)).toEqual([`${ORIGIN}/en/post.md`]);
+      expect(
+        await collectSitemapPages(["/p/[s]"], resolverOf({ "/p/[s]": route({ view, llms: entries }) }), {
+          i18n: prefixedAll,
+          host: "site.test",
+        }),
+      ).toEqual([{ path: "/post", alternates: ["en"] }]);
+    });
+
     test("with no public origin the links stay root-relative and read the same way", async () => {
       const links = await urls(prefixedAll, [{ path: "/x", alternates: ["en"] }, { path: "/ja/x" }], "/repo");
       expect(links).toEqual(["/repo/en/x.md", "/repo/ja/x.md"]);
@@ -340,6 +352,16 @@ describe("collectSitemapPages", () => {
       ]);
       // on the default origin /fr is no locale's prefix: a route path like any other
       expect(await pagesOf(split, [{ path: "/fr/post" }], "example.com")).toEqual([{ path: "/fr/post" }]);
+    });
+
+    test("on a locale's own domain a bare path is that locale's URL, not the default's", async () => {
+      const shared: I18nConfig = {
+        defaultLocale: "en",
+        locales: { en: {}, "en-CA": { domain: "example.ca" }, "fr-CA": { domain: "example.ca", path: "/fr" } },
+      };
+      expect(await pagesOf(shared, [{ path: "/post" }, { path: "/fr/post" }], "example.ca")).toEqual([
+        { path: "/post", alternates: ["en-CA", "fr-CA"] },
+      ]);
     });
 
     test("the static route that serves the page still decides", async () => {

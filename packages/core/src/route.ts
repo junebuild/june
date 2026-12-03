@@ -135,6 +135,8 @@ export type RouteDefinition<TData = unknown> = {
 //                 i18n it is a route path ("/post"), or one locale's URL of the
 //                 page ("/en/post", under that locale's path prefix): linked as
 //                 written, and filed in the sitemap under its route path (#412).
+//                 So a route path that itself starts with a locale's prefix is
+//                 listed by a locale URL ("/en/en"), never bare.
 //   • title       link text. Default: the route's static metadata title, else the path.
 //   • description one line after the link. Default: static metadata description.
 //   • section     the H2 it's grouped under. Default: "Pages".
@@ -144,11 +146,11 @@ export type RouteDefinition<TData = unknown> = {
 //                 Absent → no <lastmod>; June never substitutes the build time.
 //   • alternates  the i18n locales the page exists in → its sitemap hreflang links
 //                 (see Metadata.alternates, which says the same for the page's
-//                 <head>). Absent → a static route's static metadata.alternates,
-//                 else the locales whose URLs the route's entries list, else
-//                 every locale. llms.txt stays single-language, but a narrowed
-//                 page is linked at a URL it listed, the sitemap's <loc>
-//                 (localePageHref), never at a path that negotiates a locale.
+//                 <head>). Absent → a static route's static metadata.alternates;
+//                 on a dynamic route, the locales whose URLs its entries list;
+//                 else every locale. llms.txt stays single-language, and links
+//                 a narrowed page at the one URL the sitemap's <loc> names
+//                 (localePageHref).
 // The same entries enumerate a dynamic route's pages for /sitemap.xml (at
 // runtime the only source: staticPaths stay build-only). So `llms = false`
 // keeps a STATIC route in the sitemap, but on a DYNAMIC route drops its pages
