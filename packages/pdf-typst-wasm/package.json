@@ -1,6 +1,6 @@
 {
   "name": "@junejs/pdf-typst-wasm",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "June — a PdfRenderer on a Typst to PDF engine compiled to WebAssembly: no browser, no native binary, and it runs on Cloudflare Workers.",
   "type": "module",
   "license": "MIT",
@@ -43,11 +43,11 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@junejs/pdf": "^0.2.4"
+    "@junejs/pdf": "^0.2.5"
   },
   "devDependencies": {
-    "@junejs/core": "^0.2.4",
-    "@junejs/server": "^0.2.4"
+    "@junejs/core": "^0.2.5",
+    "@junejs/server": "^0.2.5"
   },
   "keywords": [
     "june",
