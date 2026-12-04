@@ -389,6 +389,10 @@ export function localePageHrefs(
   if (hrefs.length) return hrefs;
   const each = [...new Set(here(listed.length ? listed : Object.keys(i18n.locales)))].filter(own);
   if (each.length || opts.pinnedOnly) return each;
-  // Nothing on this host pins the page: its bare path, where that negotiates.
-  return pin(routePath) ? [] : [routePath];
+  // No locale lives on this host, so nothing here pins the page: its bare path,
+  // which negotiates. Where locales do live here and the page still has no URL
+  // (nested prefixes: its locale URL is another locale's home), the bare path
+  // would negotiate into a locale the page may not be in, and it is not listed.
+  const lived = localesOnHost(i18n, Object.keys(i18n.locales), opts.currentHost).length > 0;
+  return lived || pin(routePath) ? [] : [routePath];
 }

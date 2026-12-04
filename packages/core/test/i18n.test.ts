@@ -402,6 +402,20 @@ describe("localePageHrefs: the URLs a sitemap submits for a page", () => {
     expect(hrefs("example.de")).toEqual(["/post"]); // on a locale's domain the bare path is that locale's
   });
 
+  // Nested prefixes: with `de` at "/en/x", the English URL of the page "/x" is
+  // the German home, so the page has no URL of its own. Locales do live on this
+  // host, so its bare path is not its one URL here: it negotiates, and would
+  // answer 404 to a reader negotiated into `de`.
+  test("a page whose locale URLs are all another page's is not listed at the bare path", () => {
+    const nested: I18nConfig = { defaultLocale: "en", locales: { en: { path: "/en" }, de: { path: "/en/x" } } };
+    expect(matchPinnedLocale(nested, "example.com", "/en/x")).toEqual({ locale: "de", pathname: "/", pinned: true });
+    expect(matchPinnedLocale(nested, "example.com", "/x")).toBeNull();
+    expect(localePageHrefs(nested, "/x", { currentHost: "example.com", only: ["en"] })).toEqual([]);
+    expect(localePageHrefs(nested, "/x", { currentHost: "example.com", only: ["en"], pinnedOnly: true })).toEqual([]);
+    // the page in both locales keeps the URL that is its own
+    expect(localePageHrefs(nested, "/x", { currentHost: "example.com" })).toEqual(["/en/x/x"]);
+  });
+
   // The route "/en" beside a locale at "/en": its bare path is the English home.
   test("a path the resolver reads as another page is never this page's URL", () => {
     const prefixed: I18nConfig = {
