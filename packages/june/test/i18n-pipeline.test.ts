@@ -401,6 +401,25 @@ describe("llms entries for pages in some locales: sitemap.xml and llms.txt both 
     });
   }
 
+  // A page that named no locales is in all of them. Its bare path still answers
+  // here, but as a different page per reader, so the sitemap does not submit it.
+  test("a page in every locale: listed at each locale's URL, never at the bare path that negotiates", async () => {
+    const { get, locs, hreflangs } = site(() => [{ path: "/everywhere" }]);
+    const published = ["/zh-tw/everywhere", "/en/everywhere", "/ja/everywhere"];
+    expect(await locs()).toEqual(published);
+    // every entry is in the hreflang set the entries share
+    expect([...new Set(await hreflangs())].sort()).toEqual([...published].sort());
+
+    const md = async (path: string, headers?: Record<string, string>) => (await get(`${path}.md`, headers)).text();
+    for (const path of published) {
+      const answers = await Promise.all(readers.map((headers) => md(path, headers)));
+      expect([path, new Set(answers).size]).toEqual([path, 1]); // one page, whoever asks
+    }
+    // the bare path: three pages at one URL
+    const bare = await Promise.all(readers.map((headers) => md("/everywhere", headers)));
+    expect(bare.map((text) => / in (\S+)/.exec(text)?.[1])).toEqual(["zh-TW", "en", "ja"]);
+  });
+
   // The same promise where the default locale has no prefix. Its URL is the bare
   // path, which used to negotiate: a page only in `en` answered 404 at the very
   // address both files published for it, to a reader who asked for `de`.

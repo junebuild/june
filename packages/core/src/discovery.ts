@@ -205,9 +205,11 @@ const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // `opts.staticBuild`: the file is being prerendered for a static host, where a
-// URL is a file or a 404. Under i18n that leaves out a bare path no locale owns
-// (localePageHrefs' `pinnedOnly`): a server negotiates a language there, but a
-// static() build writes nothing at it.
+// URL is a file or a 404. Under i18n a bare path no locale owns is no entry on
+// any host: it negotiates, so it is no one page. A server keeps it for the one
+// page that has no other URL there, where no locale lives on the sitemap's
+// host; a static() build writes nothing at it, so there it is refused outright
+// (localePageHrefs' `pinnedOnly`).
 export function sitemapXml(
   origin: string,
   routes: Array<string | SitemapPage>,

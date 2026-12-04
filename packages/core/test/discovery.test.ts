@@ -295,8 +295,11 @@ describe("sitemapXml()", () => {
       [`<loc>${ORIGIN}/ja/post</loc>`, "<lastmod>2026-12-01</lastmod>", ...postLinks],
       [`<loc>${ORIGIN}/en/abroad</loc>`, ...abroadLinks],
       [`<loc>${ORIGIN}/ja/abroad</loc>`, ...abroadLinks],
-      // no locale links asked for: the one URL it is
-      [`<loc>${ORIGIN}/none</loc>`],
+      // no locale links asked for. Its one URL would be the bare path, which no
+      // locale owns here, so it is listed where it is a page: each locale's URL
+      [`<loc>${ORIGIN}/zh-tw/none</loc>`],
+      [`<loc>${ORIGIN}/en/none</loc>`],
+      [`<loc>${ORIGIN}/ja/none</loc>`],
     ]);
     // every URL the file names is a <loc>
     const named = new Set([...xml.matchAll(/href="([^"]+)"/g)].map((m) => m[1]));
@@ -317,10 +320,10 @@ describe("sitemapXml()", () => {
     expect(locs([{ path: "/page", alternates: ["en"] }])).toEqual([`${ORIGIN}/en/page`]);
     expect(locs([{ path: "/page", alternates: ["en", "de"] }])).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
     expect(locs([{ path: "/page", alternates: ["de"] }])).toEqual([`${ORIGIN}/de/page`]);
-    // a page in every locale keeps the bare path it was listed at (whatever it
-    // negotiates exists), beside each locale's URL
-    expect(locs(["/page"])).toEqual([`${ORIGIN}/page`, `${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
-    // a static build wrote no file at the bare path: listing it would list a 404
+    // a page in every locale is listed at each locale's URL. The bare path is
+    // none of them: it negotiates, so it is several pages and no entry
+    expect(locs(["/page"])).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
+    // a static build lists the same, and wrote no file at the bare path
     const built = (page: SitemapPage) =>
       [...sitemapXml(ORIGIN, [page], i18n, { staticBuild: true }).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     expect(built({ path: "/page" })).toEqual([`${ORIGIN}/en/page`, `${ORIGIN}/de/page`]);
@@ -354,6 +357,14 @@ describe("sitemapXml()", () => {
     expect(locs(["de"])).toEqual([`${DE}/page`]);
     expect(locs(["en", "fr"])).toEqual(["https://example.com/page"]); // not on this host: the default's
     expect(locs(["fr"])).toEqual(["https://example.fr/page"]);
+    // A host that is no locale's domain (a preview deploy): no locale URL of the
+    // page is here, so the bare path, which negotiates, is the entry it has.
+    const preview = (staticBuild?: boolean) =>
+      [...sitemapXml("https://preview.example.dev", ["/page"], i18n, { staticBuild }).matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+        (m) => m[1],
+      );
+    expect(preview()).toEqual(["https://preview.example.dev/page"]);
+    expect(preview(true)).toEqual([]); // files only: nothing was written there
   });
 
   // The 0.2.3 release notes' known limitation: a listed locale on this host under
