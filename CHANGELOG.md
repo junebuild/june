@@ -14,6 +14,10 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-04
+
+One change to the `i18n` sitemap on a server. No migration is needed.
+
 ### Changed
 
 - With `i18n` and no locale owning the bare path (a `path` on every locale,
@@ -23,7 +27,16 @@ before you upgrade lists it under **Known limitations**.
   second canonical for the default locale's page, and not among its own `hreflang` links.
   A `static()` build already left it out. A page with `alternates: false` in such a table
   is listed at each locale's URL. The bare path stays only on a host where no locale
-  lives, where it is the page's one URL. Nothing changes with an unprefixed default locale.
+  lives, where it is the page's one URL. Nothing changes with an unprefixed default
+  locale (#425).
+
+### Known limitations
+
+- The bare path itself still answers in such a table, negotiating a language in place
+  without naming `Accept-Language` or `Cookie` in `Vary` (#423). Link and cache the locale
+  URLs.
+- A `static()` build with every locale under a path prefix links pages from `llms.txt` at
+  bare paths (`/about.md`) it wrote no file for (#422).
 
 ## [0.2.6] - 2026-12-03
 
@@ -645,7 +658,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/junebuild/june/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/junebuild/june/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/junebuild/june/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/junebuild/june/compare/v0.2.3...v0.2.4
