@@ -1,5 +1,12 @@
 # june.build
 
+## 0.0.12
+
+### Patch Changes
+
+- Updated dependencies [[`021200c`](https://github.com/junebuild/june/commit/021200cec5fa8603e97b24b78a32edfc0988ecc2)]:
+  - @junejs/core@0.2.7
+
 ## 0.0.11
 
 ### Patch Changes
