@@ -341,8 +341,8 @@ export function localePageHref(
 // three of them, each a <url> of its own with the same hreflang links. Listing
 // one and leaving the rest as its alternates submitted a third of the site.
 //
-// localePageHref's URL comes first, so a page that has one URL keeps it and the
-// order is stable; then each locale the page exists in (`only`, or every locale
+// localePageHref's URL comes first where it is an entry (below), so a page that
+// has one URL keeps it and the order is stable; then each locale the page exists in (`only`, or every locale
 // when it named none), in the table's order, where that locale lives on this
 // host. A locale on another domain is that domain's sitemap's to list: a <loc>
 // outside the sitemap's host is one crawlers ignore. It is listed here only
@@ -350,18 +350,27 @@ export function localePageHref(
 // fallback. A page with `only: false` asked for no locale links and stays the
 // one URL it is.
 //
-// Where no locale owns the bare path (every locale has a prefix), a page that
-// named no locale keeps that path as an entry beside its locale URLs: it was
-// the page's entry before, and on a server it still answers, negotiating.
-// `pinnedOnly` leaves it out. A static() build writes a page's files at its
-// locale URLs and nowhere else, so there the bare path is a 404.
+// Every path returned is one the resolver reads back as this page in one
+// locale (matchPinnedLocale): it pins a locale and strips back to `routePath`.
+// Two paths fail that, and neither is an entry:
+//   • A path that pins another page. Beside a locale at "/en", the bare path of
+//     the route "/en" is the English home, so that route is listed at "/en/en"
+//     and "/de/en".
+//   • A bare path no locale owns (every locale has a prefix). It answers on a
+//     server, but by negotiating: one URL in several languages, a second
+//     canonical for the default locale's page, and outside the hreflang set,
+//     since no locale URL links back to it. A sitemap entry is a suggested
+//     canonical that must list itself among its alternates, and this path can
+//     be neither. It was listed until 0.2.6; a static() build never had a file
+//     there.
+// A page left with no entry by that (`only: false` is one URL, and it was the
+// one dropped) is listed at each locale's URL instead.
 //
-// Every path returned is one the resolver reads back as this page
-// (matchPinnedLocale). A route whose own path is a locale's prefix shows why:
-// beside a locale at "/en", the bare path of the route "/en" is the English
-// home, a different page, so that route is listed at "/en/en" and "/de/en".
-// A page left with no entry by these two rules (`only: false` is one URL, and
-// it was the one dropped) is listed at each locale's URL instead.
+// One case keeps the unowned bare path: no locale lives on this host at all
+// (every locale on its own domain, read from a host that is none of them).
+// There it is the page's only URL on this host, so it is the entry. `pinnedOnly`
+// refuses even that, for a host that serves files and nothing else: a static()
+// build wrote no file at a path that pins no locale.
 export function localePageHrefs(
   i18n: I18nConfig,
   routePath: string,
@@ -370,17 +379,20 @@ export function localePageHrefs(
   const first = localePageHref(i18n, routePath, opts);
   const href = (locale: string) => localeHref(i18n, routePath, locale, opts);
   const here = (locales: string[]) => localesOnHost(i18n, locales, opts.currentHost).map(href);
+  const pin = (h: string) => matchPinnedLocale(i18n, opts.currentHost ?? "", h);
   // An absolute URL is on a locale's own domain. A path is this page's when it
-  // pins a locale and strips back to routePath, or pins none (the bare path,
-  // which negotiates) and a server is there to answer it.
-  const own = (h: string) => {
-    if (!h.startsWith("/")) return true;
-    const pin = matchPinnedLocale(i18n, opts.currentHost ?? "", h);
-    return pin ? pin.pathname === routePath : !opts.pinnedOnly;
-  };
+  // pins a locale and strips back to routePath.
+  const own = (h: string) => !h.startsWith("/") || pin(h)?.pathname === routePath;
   const only = opts.only && new Set(opts.only.map((l) => l.toLowerCase()));
   const listed = Object.keys(i18n.locales).filter((l) => !only || only.has(l.toLowerCase()));
   const hrefs = [...new Set(opts.only === false ? [first] : [first, ...here(listed)])].filter(own);
   if (hrefs.length) return hrefs;
-  return [...new Set(here(listed.length ? listed : Object.keys(i18n.locales)))].filter(own);
+  const each = [...new Set(here(listed.length ? listed : Object.keys(i18n.locales)))].filter(own);
+  if (each.length || opts.pinnedOnly) return each;
+  // No locale lives on this host, so nothing here pins the page: its bare path,
+  // which negotiates. Where locales do live here and the page still has no URL
+  // (nested prefixes: its locale URL is another locale's home), the bare path
+  // would negotiate into a locale the page may not be in, and it is not listed.
+  const lived = localesOnHost(i18n, Object.keys(i18n.locales), opts.currentHost).length > 0;
+  return lived || pin(routePath) ? [] : [routePath];
 }
