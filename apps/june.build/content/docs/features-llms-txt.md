@@ -189,10 +189,21 @@ negotiates a locale the page may not be in (`alternates: ["en"]` gives
 `/en/page`, linked as `/en/page.md`).
 
 A page that named no locales is in every one. `llms.txt` links it at its own
-path, and so does the sitemap's first entry for it. Where every locale has a
-path prefix, that path is no locale's URL, so the sitemap lists it beside the
-locale URLs. A `static()` build leaves it out: it writes a page's files at
-the locale URLs only, and its sitemap lists exactly those.
+path. With an unprefixed default locale that path is the default locale's URL,
+and the sitemap's first entry for the page.
+
+Where every locale has a path prefix (a `path` on each, or
+`prefixDefaultLocale`), the bare path is no locale's URL. A server still
+answers it, by negotiating a language, so it is several pages at one address:
+a second canonical for the default locale's page, and a URL none of the locale
+URLs link back to. The sitemap leaves it out and lists the locale URLs
+(`/en/about`, `/de/about`), each one page in one language. A `static()` build
+lists the same, and writes no file at the bare path.
+
+The one place the bare path is still listed is a host where no locale lives:
+every locale on its own domain, and the sitemap read from another host, such
+as a preview deploy. The page has no locale URL there, so its bare path is the
+entry.
 
 A `static()` build's sitemap names files, so a dynamic route's pages are held
 to what its `staticPaths` wrote. A static route is prerendered in every

@@ -14,6 +14,17 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+### Changed
+
+- With `i18n` and no locale owning the bare path (a `path` on every locale,
+  `prefixDefaultLocale`, or a default locale on another domain), a server's `/sitemap.xml`
+  no longer lists a page's bare path (`/about`) beside its locale URLs (`/en/about`,
+  `/de/about`). That path negotiates a language, so it is several pages at one URL, a
+  second canonical for the default locale's page, and not among its own `hreflang` links.
+  A `static()` build already left it out. A page with `alternates: false` in such a table
+  is listed at each locale's URL. The bare path stays only on a host where no locale
+  lives, where it is the page's one URL. Nothing changes with an unprefixed default locale.
+
 ## [0.2.6] - 2026-12-03
 
 With `i18n`, the sitemap submits every locale's URL of a page. No migration is needed.
