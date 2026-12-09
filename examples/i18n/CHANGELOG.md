@@ -1,5 +1,13 @@
 # @june-examples/i18n
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/core@0.2.8
+  - @junejs/i18n@0.2.8
+
 ## 0.0.12
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @junejs/cli
 
+## 0.2.8
+
+### Patch Changes
+
+- [#428](https://github.com/junebuild/june/pull/428) [`eb2ba19`](https://github.com/junebuild/june/commit/eb2ba19ab406b7e1b917d96944c81c72cdca84ba) Thanks [@linyiru](https://github.com/linyiru)! - Handle numeric `Subprocess.signalCode` values returned under Bun 1.4.5 when computing the `128 + signal` exit status for external commands.
+
+- Updated dependencies []:
+  - @junejs/core@0.2.8
+  - @junejs/server@0.2.8
+
 ## 0.2.7
 
 ### Patch Changes
