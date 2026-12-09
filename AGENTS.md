@@ -39,7 +39,7 @@ built *with* June runs its shell commands, with the harness and secrets kept out
 ```bash
 bun install
 bun run ci                                   # typecheck + full test suite (what CI's `check` job runs)
-bun run typecheck                            # tsc --noEmit over packages/*/src, packages/*/test, examples/basic
+bun run typecheck                            # bun check over packages/*/src, packages/*/test, examples/basic
 bun test packages/june/test/parity.test.ts   # one file
 bun test parity                              # files whose path matches
 bun test -t "contract layer purity"          # tests whose name matches

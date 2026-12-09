@@ -90,7 +90,8 @@ export async function runExternal(bin: string, args: string[]): Promise<number> 
   }
 }
 
-function signalNumber(signal: string): number {
+function signalNumber(signal: string | number): number {
+  if (typeof signal === "number") return signal;
   return ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 } as Record<string, number>)[signal] ?? 0;
 }
 
