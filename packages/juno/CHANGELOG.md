@@ -1,5 +1,13 @@
 # @junejs/juno
 
+## 0.2.8
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/core@0.2.8
+  - @junejs/db@0.2.8
+
 ## 0.2.7
 
 ### Patch Changes
