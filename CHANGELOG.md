@@ -14,6 +14,21 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-09
+
+Bun 1.4.5 compatibility in `@junejs/cli` and a repo toolchain upgrade. No migration is needed.
+
+### Fixed
+
+- `@junejs/cli` now handles numeric `Subprocess.signalCode` values returned under Bun 1.4.5
+  when computing the `128 + signal` exit status for external commands (#428).
+
+### Changed
+
+- Upgraded the repository toolchain to Bun `1.4.5` (`packageManager`, `nix/bun.json`,
+  `@types/bun`), switched `typecheck` scripts to native `bun check`, and updated `tsdown`
+  to `0.23.9` (#428).
+
 ## [0.2.7] - 2026-12-04
 
 One change to the `i18n` sitemap on a server. No migration is needed.
@@ -658,7 +673,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/junebuild/june/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/junebuild/june/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/junebuild/june/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/junebuild/june/compare/v0.2.4...v0.2.5
