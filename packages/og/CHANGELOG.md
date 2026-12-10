@@ -1,5 +1,11 @@
 # @junejs/og
 
+## 0.2.9
+
+### Patch Changes
+
+- [#433](https://github.com/junebuild/june/pull/433) [`98e3374`](https://github.com/junebuild/june/commit/98e33748819e6016e75c76169981ccbc91bfd8ff) Thanks [@linyiru](https://github.com/linyiru)! - Declare `satori` and `@resvg/resvg-js` as optional `peerDependencies` so Node and Bun consumers get peer resolution and compatibility ranges without adding native dependencies for Workers or Edge builds.
+
 ## 0.2.8
 
 ## 0.2.7
