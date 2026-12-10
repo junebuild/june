@@ -1,5 +1,13 @@
 # @junejs/server
 
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies [[`de26a64`](https://github.com/junebuild/june/commit/de26a64c66d0189dbedea0464a1f9b000db50dec)]:
+  - @junejs/core@0.2.10
+  - @junejs/db@0.2.10
+
 ## 0.2.9
 
 ### Patch Changes

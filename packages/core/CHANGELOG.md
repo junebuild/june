@@ -1,5 +1,11 @@
 # @junejs/core
 
+## 0.2.10
+
+### Patch Changes
+
+- [#438](https://github.com/junebuild/june/pull/438) [`de26a64`](https://github.com/junebuild/june/commit/de26a64c66d0189dbedea0464a1f9b000db50dec) Thanks [@linyiru](https://github.com/linyiru)! - Emit fully-qualified absolute URLs in `<link rel="alternate" hreflang>` tags when a public origin is available (`site.url`, deploy domain, or live request origin), matching `/sitemap.xml` and satisfying Google Search Central's hreflang guidelines and Lighthouse's `hreflang` audit. Falls back to root-relative paths when no public origin is known.
+
 ## 0.2.9
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @june-examples/i18n
 
+## 0.0.15
+
+### Patch Changes
+
+- Updated dependencies [[`de26a64`](https://github.com/junebuild/june/commit/de26a64c66d0189dbedea0464a1f9b000db50dec)]:
+  - @junejs/core@0.2.10
+  - @junejs/i18n@0.2.10
+
 ## 0.0.14
 
 ### Patch Changes
