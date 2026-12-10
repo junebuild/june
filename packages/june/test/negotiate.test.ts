@@ -100,4 +100,33 @@ describe("negotiate()", () => {
     expect(neg(new URL("http://x/"), req("http://x/", { "sec-purpose": "prefetch" })).speculative).toBe(true);
     expect(neg(new URL("http://x/"), req("http://x/")).speculative).toBe(false);
   });
+
+  test("via records whether target came from extension, Accept, or default", () => {
+    expect(neg(new URL("http://x/users.md"), req("http://x/users.md"))).toMatchObject({
+      target: "md",
+      via: "extension",
+    });
+    expect(neg(new URL("http://x/users.json"), req("http://x/users.json"))).toMatchObject({
+      target: "json",
+      via: "extension",
+    });
+    expect(neg(new URL("http://x/users"), req("http://x/users", { accept: "text/markdown" }))).toMatchObject({
+      target: "md",
+      via: "accept",
+    });
+    expect(neg(new URL("http://x/users"), req("http://x/users", { accept: "application/json" }))).toMatchObject({
+      target: "json",
+      via: "accept",
+    });
+    expect(
+      neg(new URL("http://x/users"), req("http://x/users", { accept: "text/vnd.june.fragment+html" })),
+    ).toMatchObject({
+      target: "fragment",
+      via: "accept",
+    });
+    expect(neg(new URL("http://x/users"), req("http://x/users"))).toMatchObject({
+      target: "view",
+      via: "default",
+    });
+  });
 });

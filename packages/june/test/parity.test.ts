@@ -100,4 +100,24 @@ describe("golden contract: dev ≡ built worker", () => {
     expect(html).toContain('data-loading="slow"'); // fallback flushed = streamed
     expect(html).toContain("streamed in after the shell");
   });
+
+  test("twin X-Robots-Tag, canonical Link, and Cache-Control match between dev and worker", async () => {
+    const cases: Array<{ path: string; headers?: Record<string, string>; expectedCache: string | null }> = [
+      { path: "/posts/hello.md", expectedCache: null },
+      { path: "/users.json", expectedCache: null },
+      { path: "/posts/hello", headers: { accept: "text/markdown" }, expectedCache: "private, no-store" },
+    ];
+    for (const c of cases) {
+      const [d, w] = await Promise.all([
+        dev.fetch(new Request(ORIGIN + c.path, { headers: c.headers })),
+        worker.fetch(new Request(ORIGIN + c.path, { headers: c.headers })),
+      ]);
+      expect(w.headers.get("x-robots-tag")).toBe(d.headers.get("x-robots-tag"));
+      expect(w.headers.get("x-robots-tag")).toBe("noindex, follow");
+      expect(w.headers.get("link")).toBe(d.headers.get("link"));
+      expect(w.headers.get("link")).toContain('; rel="canonical"');
+      expect(w.headers.get("cache-control")).toBe(d.headers.get("cache-control"));
+      expect(w.headers.get("cache-control")).toBe(c.expectedCache);
+    }
+  });
 });

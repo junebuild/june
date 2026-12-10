@@ -25,6 +25,7 @@ import {
   type RouteContext,
 } from "@junejs/core/route";
 import {
+  canonicalLinkHeader,
   Document,
   documentTitle,
   pageCanonical,
@@ -76,7 +77,7 @@ import type { Resources } from "@junejs/core/resources";
 import { iconLetter } from "./icon-letter";
 import { collectLlmsLinks, collectSitemapPages } from "./llms-links";
 import { webManifest } from "./web-manifest";
-import { negotiate, TITLE_HEADER, SEGMENT_HEADER, encodeTitle } from "./negotiate";
+import { negotiate, TITLE_HEADER, SEGMENT_HEADER, encodeTitle, type Negotiated } from "./negotiate";
 
 // Minimal Cookie-header read for the locale negotiation chain (no dependency on
 // an auth/cookie integration — i18n must stand alone).
@@ -209,6 +210,11 @@ function text(body: string, contentType: string, init?: ResponseInit) {
   return new Response(body, { ...init, headers });
 }
 
+function appendLinkHeader(headers: Headers, value: string): void {
+  const existing = headers.get("link");
+  headers.set("link", existing ? `${existing}, ${value}` : value);
+}
+
 // Make loader data available to the view's descendants via useLoaderData(). The
 // view itself receives data as PROPS (canonical); this provider is the escape
 // hatch for deep children and the Remix-style `const data = useLoaderData()`.
@@ -261,12 +267,17 @@ export function markdownPath(pathname: string, isHome: boolean): string {
   return isHome ? `${path.replace(/\/index$/, "")}/index.md` : `${path}.md`;
 }
 
-// The inverse: the path a page's HTML form lives at, for the markdown
-// projection's canonical — /docs/x.md → /docs/x; for a home, its /index alias
-// folds away (/index.md → /, /de/index.md and /de/index → /de). A non-home
-// /docs/index(.md) stays /docs/index.
+// The inverse: the path a page's HTML form lives at, for the twin
+// projection's canonical — /docs/x.md or /docs/x.json → /docs/x; for a home,
+// its /index alias folds away (/index.md, /index.json → /, /de/index.md,
+// /de/index.json, and /de/index → /de). A non-home /docs/index(.md|.json)
+// stays /docs/index.
 export function htmlPath(pathname: string, isHome: boolean): string {
-  const path = pathname.endsWith(".md") ? pathname.slice(0, -3) : pathname;
+  const path = pathname.endsWith(".md")
+    ? pathname.slice(0, -3)
+    : pathname.endsWith(".json")
+      ? pathname.slice(0, -5)
+      : pathname;
   if (!isHome) return path;
   return path.replace(/\/+$/, "").replace(/\/index$/, "") || "/";
 }
@@ -656,7 +667,12 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       : def.metadata;
   }
 
-  async function renderMarkdown(def: BrandedRoute, data: unknown, ctx: RouteContext): Promise<Response> {
+  async function renderMarkdown(
+    def: BrandedRoute,
+    data: unknown,
+    meta: Metadata | undefined,
+    ctx: RouteContext,
+  ): Promise<Response> {
     // md fn → custom; absent → derive from the json projection (loader data when
     // json is also absent). md/json === false is handled as 404 by the caller.
     const jsonData =
@@ -665,7 +681,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       typeof def.md === "function"
         ? await def.md(data, ctx)
         : "```json\n" + JSON.stringify(jsonData, null, 2) + "\n```\n";
-    const body = withFrontmatter(content, resolveMeta(def, data, ctx), ctx);
+    const body = withFrontmatter(content, meta, ctx);
     // x-markdown-tokens: a rough estimate (~4 chars/token) agents use to budget.
     return text(body, "text/markdown; charset=utf-8", {
       headers: { "x-markdown-tokens": String(Math.ceil(body.length / 4)) },
@@ -698,6 +714,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     target: RenderTarget,
     data: unknown,
     ctx: RouteContext,
+    via: Negotiated["via"],
   ): Promise<Response> {
     const { def, chain, boundaryIndex, boundaryKey } = resolved;
     // A projection declared `false` is disabled → 404 (and absent from discovery).
@@ -707,13 +724,34 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       return notFoundResponse(target, ctx.url.pathname, ctx.locale);
     }
 
-    const res = await renderTarget(target, def, data, ctx, chain, boundaryIndex, boundaryKey);
+    const meta = resolveMeta(def, data, ctx);
+    const res = await renderTarget(target, def, data, meta, ctx, chain, boundaryIndex, boundaryKey);
     // Every projection here is chosen by the Accept header at the SAME url (a full
     // page, its fragment, its .md and .json all live at the clean path). Without
     // Vary, a shared/browser cache can hand a soft-nav fragment to a real page
     // load — which surfaces as a document that starts mid-body. Make Accept part
     // of the cache key.
     res.headers.set("vary", "accept");
+    if (target === "md" || target === "json") {
+      if (agent.twinRobots !== false && agent.twinRobots) {
+        res.headers.set("x-robots-tag", agent.twinRobots);
+      }
+      const canonical = pageCanonical(
+        docConfig,
+        meta,
+        ctx.url.href,
+        htmlPath(ctx.url.pathname, routePathOf.get(ctx) === "/"),
+        onLocaleDomain(ctx),
+      );
+      if (canonical) appendLinkHeader(res.headers, canonicalLinkHeader(canonical));
+    }
+    // Edge caches on Cloudflare Free/Pro ignore Vary: Accept and key only on URL.
+    // Guard clean URLs negotiated via Accept (md, json, fragment) so a machine
+    // projection is never cached under the HTML URL. Explicit .md/.json twin URLs
+    // (via === "extension") keep their own URL and stay cacheable.
+    if (via === "accept") {
+      res.headers.set("cache-control", "private, no-store");
+    }
     return res;
   }
 
@@ -721,19 +759,19 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     target: RenderTarget,
     def: Resolved["def"],
     data: unknown,
+    meta: Metadata | undefined,
     ctx: RouteContext,
     chain: LayoutComponent[],
     boundaryIndex?: number | null,
     boundaryKey?: string | null,
   ): Promise<Response> {
-    if (target === "md") return renderMarkdown(def, data, ctx);
+    if (target === "md") return renderMarkdown(def, data, meta, ctx);
     if (target === "json") {
       // Convention: a json() fn customizes; absent → serialize the loader data.
       const payload = typeof def.json === "function" ? await def.json(data, ctx) : data;
       return Response.json(payload);
     }
     const node = provideLoaderData(data, def.view ? def.view(data, ctx) : null);
-    const meta = resolveMeta(def, data, ctx);
     // Only the fragment projection narrows to a segment; the full document always
     // renders the whole chain (a hard load of the URL is never segment-scoped) —
     // but it stamps the shell key so the client knows which shell is mounted.
@@ -990,7 +1028,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       }
 
       // --- routes ----------------------------------------------------------
-      const { target, pathname, speculative } = negotiate(url, request, routeBase);
+      const { target, pathname, via, speculative } = negotiate(url, request, routeBase);
       const resolved = await resolveRoute(pathname);
       if (!resolved) return notFoundResponse(target, pathname, locale, request);
 
@@ -1032,7 +1070,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         // unknown slug etc. → 404 (segment error boundaries are a later milestone)
         return notFoundResponse(target, pathname, locale);
       }
-      return renderProjection(resolved, target, data, ctx);
+      return renderProjection(resolved, target, data, ctx, via);
   }
 
   return {

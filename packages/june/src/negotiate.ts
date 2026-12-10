@@ -60,6 +60,7 @@ export function acceptTarget(accept: string): RenderTarget | null {
 export type Negotiated = {
   target: RenderTarget;
   pathname: string; // projection extension stripped
+  via: "extension" | "accept" | "default";
   speculative: boolean;
 };
 
@@ -71,10 +72,12 @@ export function negotiate(url: URL, request: Request, basePath?: string): Negoti
   const original = basePath ?? url.pathname;
   let pathname = original;
   let target: RenderTarget | null = null;
+  let via: Negotiated["via"] = "default";
 
   for (const [ext, t] of Object.entries(EXT_TARGET)) {
     if (pathname.endsWith(ext)) {
       target = t;
+      via = "extension";
       pathname = pathname.slice(0, -ext.length) || "/";
       break;
     }
@@ -93,12 +96,15 @@ export function negotiate(url: URL, request: Request, basePath?: string): Negoti
     pathname = original;
   }
 
-  if (!target) target = acceptTarget(request.headers.get("accept") ?? "");
+  if (!target) {
+    target = acceptTarget(request.headers.get("accept") ?? "");
+    if (target) via = "accept";
+  }
 
   // A speculative request (Sec-Purpose: prefetch / prerender) may never be seen
   // — load()s read it to skip side effects (analytics, rate limits, counters).
   const purpose = request.headers.get("sec-purpose") ?? "";
   const speculative = /prefetch|prerender/.test(purpose);
 
-  return { target: target ?? "view", pathname, speculative };
+  return { target: target ?? "view", pathname, via, speculative };
 }
