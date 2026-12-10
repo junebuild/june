@@ -23,6 +23,10 @@ import type { Principal, Session } from "./context";
 // client-router transport, signaled by Accept, never a URL suffix.
 export type RenderTarget = "view" | "json" | "md" | "fragment";
 
+// An image entry for `/sitemap.xml` (`<image:image>`). Root-relative paths
+// resolve against the sitemap's public origin; strings are shorthand for `{ loc }`.
+export type SitemapImage = { loc: string };
+
 // Per-route document metadata. Static metadata keeps the streaming shell;
 // a FUNCTION (deriving from load() data) forces an eager load — the <head>
 // streams first, so dynamic metadata costs the loading-boundary for that
@@ -32,6 +36,7 @@ export type Metadata = {
   description?: string;
   canonical?: string;
   robots?: string; // e.g. "noindex"
+  images?: Array<string | SitemapImage>; // images advertised in /sitemap.xml for static routes
   openGraph?: {
     title?: string;
     description?: string;
@@ -166,6 +171,7 @@ export type LlmsEntry = {
   optional?: boolean;
   lastModified?: string | Date;
   alternates?: false | string[];
+  images?: Array<string | SitemapImage>;
 };
 export type LlmsDeclaration =
   | false

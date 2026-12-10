@@ -55,6 +55,13 @@ worker imports (a font package's `.otf`, say) get a `Data` rule so wrangler can
 load them. With your own `wrangler.jsonc` / `wrangler.toml`, June leaves it as is
 and warns with the rule to add.
 
+Edge-cache safety: Cloudflare Free and Pro edge caches ignore `Vary: Accept`
+by default, so June sends `Cache-Control: private, no-store` on
+`Accept`-negotiated `.md`, `.json`, and fragment responses at clean HTML URLs.
+That prevents non-HTML bodies from ever being cached and served to browsers or
+search crawlers, while explicit `.md` and `.json` URLs remain cacheable under
+their own path.
+
 **Vercel** — `vercel()`. Defaults to a **Node Function on Fluid compute** (no
 1–4 MB code cap, full API); pass `vercel({ runtime: "edge" })` for an Edge
 Function where global latency matters. `june build` writes `.vercel/output/`

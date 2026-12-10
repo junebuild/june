@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { deployOrigin } from "@junejs/core/config";
-import { Document, documentTitle, type DocumentConfig } from "@junejs/core/document";
+import {
+  canonicalLinkHeader,
+  DEFAULT_HTML_ROBOTS,
+  Document,
+  documentTitle,
+  resolveDocumentRobots,
+  type DocumentConfig,
+} from "@junejs/core/document";
 
 const baseConfig: DocumentConfig = {
   site: { name: "Acme", titleTemplate: "%s — Acme", description: "Acme site" },
@@ -463,5 +470,48 @@ describe("Document theme-color", () => {
     expect(both).toContain(`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff"/>`);
     expect(both).toContain(`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000"/>`);
     expect(both).not.toContain(`content="#fbfbf8"`);
+  });
+});
+
+describe("Document robots and canonicalLinkHeader", () => {
+  const render = (props: Partial<React.ComponentProps<typeof Document>> = {}) =>
+    renderToStaticMarkup(
+      <Document config={baseConfig} {...props}>
+        <main />
+      </Document>,
+    );
+
+  test("indexable pages emit max-image-preview:large by default", () => {
+    expect(DEFAULT_HTML_ROBOTS).toBe("max-image-preview:large");
+    expect(render()).toContain(`<meta name="robots" content="max-image-preview:large"/>`);
+  });
+
+  test("site.robots configures or disables the default robots tag", () => {
+    expect(render({ config: { ...baseConfig, site: { ...baseConfig.site, robots: false } } })).not.toContain(
+      `name="robots"`,
+    );
+    expect(
+      render({ config: { ...baseConfig, site: { ...baseConfig.site, robots: "index, follow" } } }),
+    ).toContain(`<meta name="robots" content="index, follow"/>`);
+  });
+
+  test("per-route metadata.robots overrides site.robots and never appends max-image-preview to noindex", () => {
+    const html = render({ metadata: { title: "Not found", robots: "noindex" } });
+    expect(html).toContain(`<meta name="robots" content="noindex"/>`);
+    expect(html).not.toContain("max-image-preview");
+    expect(resolveDocumentRobots({ ...baseConfig, site: { ...baseConfig.site, robots: "index, follow" } }, { robots: "" })).toBeUndefined();
+  });
+
+  test("canonicalLinkHeader formats RFC 6596 rel=canonical link and ASCII-encodes Unicode URLs", () => {
+    expect(canonicalLinkHeader("https://acme.com/posts/hello")).toBe(`<https://acme.com/posts/hello>; rel="canonical"`);
+    expect(canonicalLinkHeader("https://example.com/中文")).toBe(`<https://example.com/%E4%B8%AD%E6%96%87>; rel="canonical"`);
+    expect(canonicalLinkHeader("https://example.com/%E4%B8%AD/文")).toBe(
+      `<https://example.com/%E4%B8%AD/%E6%96%87>; rel="canonical"`,
+    );
+    expect(canonicalLinkHeader("https://例子.测试/路徑?q=值")).toBe(
+      `<https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%91?q=%E5%80%BC>; rel="canonical"`,
+    );
+    expect(canonicalLinkHeader("/中文/%E4%B8%AD")).toBe(`</%E4%B8%AD%E6%96%87/%E4%B8%AD>; rel="canonical"`);
+    expect(() => new Headers({ link: canonicalLinkHeader("https://example.com/中文") })).not.toThrow();
   });
 });

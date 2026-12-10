@@ -31,6 +31,29 @@ describe("workers() adapter", () => {
     expect(wrap).toContain("export default");
   });
 
+  test("entry forwards optional twinRobots, siteOrigin, basePath, excludeTwins, and twinCanonicals", () => {
+    const defaultRobots = workers().entry({
+      linkHeader: null,
+      twinRobots: "noindex, follow",
+      siteOrigin: "https://site.example",
+      basePath: "/docs",
+      excludeTwins: ["/data.json"],
+      twinCanonicals: { "/alias.md": "/preferred", "/secret.md": null },
+    });
+    const wrap = defaultRobots.wrap("pipeline");
+    expect(wrap).not.toContain("twinRobots:"); // default omitted
+    expect(wrap).toContain('siteOrigin: "https://site.example"');
+    expect(wrap).toContain('basePath: "/docs"');
+    expect(wrap).toContain('excludeTwins: ["/data.json"]');
+    expect(wrap).toContain('twinCanonicals: {"/alias.md":"/preferred","/secret.md":null}');
+
+    const disabledRobots = workers().entry({
+      linkHeader: null,
+      twinRobots: false,
+    });
+    expect(disabledRobots.wrap("pipeline")).toContain("twinRobots: false");
+  });
+
   test("emit writes wrangler.jsonc: assets binding + run_worker_first, name from config, domain route", async () => {
     dir = await mkdtemp(join(tmpdir(), "june-adapter-"));
     await workers().emit({

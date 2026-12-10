@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ACTION_REGISTRY, defineAction } from "@junejs/core/agent";
 import { OPENAPI_MEDIA_TYPE } from "@junejs/core/api";
-import { resolveAgent } from "@junejs/core/config";
+import { DEFAULT_TWIN_ROBOTS, resolveAgent } from "@junejs/core/config";
 import {
   API_CATALOG_CONTENT_TYPE,
   agentSkillsIndex,
@@ -72,6 +72,15 @@ describe("buildLinkHeader()", () => {
     expect(resolveAgent().api).toBe(true);
     expect(resolveAgent({ api: false }).api).toBe(false);
     expect(resolveAgent({ enabled: false }).api).toBe(false);
+  });
+
+  test("resolveAgent: twinRobots defaults to noindex, follow and survives enabled: false", () => {
+    expect(DEFAULT_TWIN_ROBOTS).toBe("noindex, follow");
+    expect(resolveAgent().twinRobots).toBe("noindex, follow");
+    expect(resolveAgent({ twinRobots: "noindex, nofollow" }).twinRobots).toBe("noindex, nofollow");
+    expect(resolveAgent({ twinRobots: false }).twinRobots).toBe(false);
+    expect(resolveAgent({ enabled: false }).twinRobots).toBe("noindex, follow");
+    expect(resolveAgent({ enabled: false, twinRobots: false }).twinRobots).toBe(false);
   });
 
   test("returns null when discovery is disabled", () => {
@@ -416,6 +425,52 @@ describe("sitemapXml()", () => {
       locales: { en: {}, de: { path: "/de" } },
     });
     expect(xml).toContain(`<loc>${ORIGIN}/about</loc>\n    <lastmod>2026-09-27</lastmod>`);
+  });
+
+  test("omits xmlns:image when no page declares images (byte-identical baseline)", () => {
+    const xml = sitemapXml(ORIGIN, ["/", "/about"]);
+    expect(xml).not.toContain("xmlns:image");
+    expect(xml).not.toContain("<image:image>");
+  });
+
+  test("emits <image:image> entries and xmlns:image when pages declare images", () => {
+    const xml = sitemapXml(ORIGIN, [
+      {
+        path: "/posts/hello",
+        images: [
+          "/og/hello.png",
+          { loc: "https://cdn.example.com/hero.jpg?a=1&b=2" },
+          "/og/hello.png", // deduped
+          "   ", // empty dropped
+        ],
+      },
+      "/about",
+    ]);
+    expect(xml).toContain(`xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"`);
+    expect(xml).toContain(
+      `<url><loc>${ORIGIN}/posts/hello</loc><image:image><image:loc>${ORIGIN}/og/hello.png</image:loc></image:image><image:image><image:loc>https://cdn.example.com/hero.jpg?a=1&amp;b=2</image:loc></image:image></url>`,
+    );
+    expect(xml).toContain(`<url><loc>${ORIGIN}/about</loc></url>`);
+  });
+
+  test("with i18n, <image:image> is emitted on each localized <url> when present", () => {
+    const xml = sitemapXml(
+      ORIGIN,
+      [{ path: "/post", images: ["/og/post.png"] }],
+      { defaultLocale: "en", locales: { en: {}, de: { path: "/de" } } },
+    );
+    expect(xml).toContain(`xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"`);
+    expect(xml.match(/<image:loc>https:\/\/example\.com\/og\/post\.png<\/image:loc>/g)).toHaveLength(2);
+  });
+
+  test("with i18n + prerendered: [], dropped pages do not trigger xmlns:image", () => {
+    const xml = sitemapXml(
+      ORIGIN,
+      [{ path: "/post", images: ["/og/post.png"], prerendered: [] }],
+      { defaultLocale: "en", prefixDefaultLocale: true, locales: { en: {}, de: { path: "/de" } } },
+      { staticBuild: true },
+    );
+    expect(xml).not.toContain("xmlns:image");
   });
 });
 

@@ -60,6 +60,25 @@ slug("Setup"); // "setup-1"
 
 The `.md` projection is unchanged: it's still your file, with no ids added.
 
+## Twin SEO headers and caching
+
+`.md` and `.json` twin responses emit two headers by default so search engines
+index the canonical HTML page instead of duplicate machine projections:
+
+- `X-Robots-Tag: noindex, follow`
+- `Link: <canonical>; rel="canonical"` ([RFC 6596](https://www.rfc-editor.org/rfc/rfc6596)), pointing at the HTML page's canonical URL
+
+Configure or disable `X-Robots-Tag` in `june.config.ts` via `agent.twinRobots`
+(defaults to `"noindex, follow"`; set `false` to omit the header). It stays
+active even when `agent.enabled` is `false` as long as `.md` or `.json`
+projections are served.
+
+Explicit twin URLs (`/docs/intro.md`, `/docs/intro.json`) sit at their own paths
+and remain cacheable. `Accept`-negotiated `.md`, `.json`, and fragment
+responses at clean HTML URLs carry `Vary: Accept` plus
+`Cache-Control: private, no-store` so edge caches that ignore `Vary: Accept`
+cannot cache a non-HTML body and serve it to browsers or search crawlers.
+
 ## Try it on this page
 
 ```bash

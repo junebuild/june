@@ -40,7 +40,9 @@ describe("withAssets", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(res.headers.get("x-markdown-tokens")).toBeTruthy();
-    expect(res.headers.get("link")).toBe(LINK);
+    expect(res.headers.get("link")).toBe(`${LINK}, <https://x/>; rel="canonical"`);
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await res.text()).toContain("# Home");
   });
 
@@ -132,7 +134,9 @@ describe("withAssets", () => {
       expect(await res.text()).toBe('{"n":1}');
       expect(res.headers.get("content-type")).toBe("application/json");
       expect(res.headers.get("vary")).toBe("accept");
-      expect(res.headers.get("link")).toBe(LINK);
+      expect(res.headers.get("link")).toBe(`${LINK}, <https://x/data>; rel="canonical"`);
+      expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
     });
 
     test("Accept: application/json with no .json asset → the pipeline, not the HTML", async () => {
@@ -229,5 +233,168 @@ describe("withAssets: non-GET requests keep their body", () => {
     await worker.fetch(get("/why"), { ASSETS: assets.binding });
     await worker.fetch(new Request("https://x/why", { method: "HEAD" }), { ASSETS: assets.binding });
     expect(assets.methods).toEqual(["GET", "HEAD"]);
+  });
+});
+
+describe("withAssets: twin SEO headers and edge-cache safety", () => {
+  test("Step 1 overrides any ASSETS Cache-Control with private, no-store", async () => {
+    const assets = {
+      fetch: async () =>
+        new Response("# Home\n", {
+          status: 200,
+          headers: { "content-type": "text/markdown", "cache-control": "public, max-age=3600" },
+        }),
+    };
+    const w = withAssets(pipeline, { link: LINK });
+    const res = await w.fetch(get("/", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(res.headers.get("link")).toBe(`${LINK}, <https://x/>; rel="canonical"`);
+
+    const jsonAssets = {
+      fetch: async () =>
+        new Response('{"ok":true}', {
+          status: 200,
+          headers: { "content-type": "application/json", "cache-control": "public, max-age=3600" },
+        }),
+    };
+    const jsonRes = await withAssets(pipeline).fetch(get("/data", { accept: "application/json" }), { ASSETS: jsonAssets });
+    expect(jsonRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(jsonRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(jsonRes.headers.get("link")).toBe('<https://x/data>; rel="canonical"');
+  });
+
+  test("Step 2 direct twin assets emit X-Robots-Tag and canonical Link while preserving Cache-Control", async () => {
+    const assets = {
+      fetch: async (req: Request) => {
+        const p = new URL(req.url).pathname;
+        if (p === "/index.md" || p === "/why.md") {
+          return new Response("# Twin\n", {
+            status: 200,
+            headers: { "content-type": "text/markdown", "cache-control": "public, max-age=3600" },
+          });
+        }
+        if (p === "/data.json") {
+          return new Response('{"n":1}', {
+            status: 200,
+            headers: { "content-type": "application/json", "cache-control": "public, max-age=600" },
+          });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    };
+    const w = withAssets(pipeline, { link: LINK });
+
+    const homeMd = await w.fetch(get("/index.md"), { ASSETS: assets });
+    expect(homeMd.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(homeMd.headers.get("link")).toBe('<https://x/>; rel="canonical"');
+    expect(homeMd.headers.get("cache-control")).toBe("public, max-age=3600");
+
+    const whyMd = await w.fetch(get("/why.md"), { ASSETS: assets });
+    expect(whyMd.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(whyMd.headers.get("link")).toBe('<https://x/why>; rel="canonical"');
+    expect(whyMd.headers.get("cache-control")).toBe("public, max-age=3600");
+
+    const dataJson = await w.fetch(get("/data.json"), { ASSETS: assets });
+    expect(dataJson.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(dataJson.headers.get("link")).toBe('<https://x/data>; rel="canonical"');
+    expect(dataJson.headers.get("cache-control")).toBe("public, max-age=600");
+  });
+
+  test("twinRobots: false omits X-Robots-Tag while keeping canonical Link", async () => {
+    const assets = fakeAssets({
+      "/index.md": ["# Home\n", "text/markdown"],
+      "/why.md": ["# Why\n", "text/markdown"],
+    });
+    const w = withAssets(pipeline, { twinRobots: false });
+
+    const step1 = await w.fetch(get("/", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(step1.headers.get("x-robots-tag")).toBeNull();
+    expect(step1.headers.get("link")).toBe('<https://x/>; rel="canonical"');
+
+    const step2 = await w.fetch(get("/why.md"), { ASSETS: assets });
+    expect(step2.headers.get("x-robots-tag")).toBeNull();
+    expect(step2.headers.get("link")).toBe('<https://x/why>; rel="canonical"');
+  });
+
+  test("siteOrigin and basePath override canonical origin and subpath", async () => {
+    const assets = fakeAssets({
+      "/index.md": ["# Home\n", "text/markdown"],
+      "/why.md": ["# Why\n", "text/markdown"],
+    });
+    const w = withAssets(pipeline, { siteOrigin: "https://docs.example", basePath: "/docs" });
+
+    const home = await w.fetch(get("/", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(home.headers.get("link")).toBe('<https://docs.example/docs/>; rel="canonical"');
+
+    const why = await w.fetch(get("/why.md"), { ASSETS: assets });
+    expect(why.headers.get("link")).toBe('<https://docs.example/docs/why>; rel="canonical"');
+  });
+
+  test("non-twin JSON/MD assets (/.well-known/*, /openapi.json, excludeTwins) get no twin headers", async () => {
+    const assets = fakeAssets({
+      "/.well-known/ai-catalog.json": ["{}", "application/json"],
+      "/openapi.json": ["{}", "application/json"],
+      "/data/sample.json": ['{"sample":true}', "application/json"],
+      "/notes/raw.md": ["# Raw", "text/markdown"],
+    });
+    const w = withAssets(pipeline, { excludeTwins: ["/data/sample.json", "/notes/raw.md"] });
+
+    for (const path of ["/.well-known/ai-catalog.json", "/openapi.json", "/data/sample.json", "/notes/raw.md"]) {
+      const res = await w.fetch(get(path), { ASSETS: assets });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-robots-tag")).toBeNull();
+      expect(res.headers.get("link")).toBeNull();
+    }
+  });
+
+  test("Step 1 skips excluded public files (/data/sample + Accept: application/json falls through to pipeline)", async () => {
+    const assets = fakeAssets({
+      "/data/sample.json": ['{"sample":true}', "application/json"],
+      "/notes/raw.md": ["# Raw", "text/markdown"],
+    });
+    const w = withAssets(pipeline, { excludeTwins: ["/data/sample.json", "/notes/raw.md"] });
+
+    const jsonRes = await w.fetch(get("/data/sample", { accept: "application/json" }), { ASSETS: assets });
+    expect(await jsonRes.text()).toBe("DYNAMIC");
+    expect(jsonRes.headers.get("x-robots-tag")).toBeNull();
+    expect(jsonRes.headers.get("link")).toBeNull();
+
+    const mdRes = await w.fetch(get("/notes/raw", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(await mdRes.text()).toBe("DYNAMIC");
+  });
+
+  test("twinCanonicals honors prerender metadata.canonical and noindex overrides in both Step 1 and Step 2", async () => {
+    const assets = fakeAssets({
+      "/alias.md": ["# Alias\n", "text/markdown"],
+      "/ext.json": ['{"ext":true}', "application/json"],
+      "/secret.md": ["# Secret\n", "text/markdown"],
+    });
+    const w = withAssets(pipeline, {
+      siteOrigin: "https://site.example",
+      basePath: "/sub",
+      twinCanonicals: {
+        "/alias.md": "/preferred",
+        "/ext.json": "https://other.example/p",
+        "/secret.md": null,
+      },
+    });
+
+    const aliasStep1 = await w.fetch(get("/alias", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(aliasStep1.headers.get("link")).toBe('<https://site.example/sub/preferred>; rel="canonical"');
+    const aliasStep2 = await w.fetch(get("/alias.md"), { ASSETS: assets });
+    expect(aliasStep2.headers.get("link")).toBe('<https://site.example/sub/preferred>; rel="canonical"');
+
+    const extStep1 = await w.fetch(get("/ext", { accept: "application/json" }), { ASSETS: assets });
+    expect(extStep1.headers.get("link")).toBe('<https://other.example/p>; rel="canonical"');
+    const extStep2 = await w.fetch(get("/ext.json"), { ASSETS: assets });
+    expect(extStep2.headers.get("link")).toBe('<https://other.example/p>; rel="canonical"');
+
+    const secretStep1 = await w.fetch(get("/secret", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(secretStep1.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(secretStep1.headers.get("link")).toBeNull();
+    const secretStep2 = await w.fetch(get("/secret.md"), { ASSETS: assets });
+    expect(secretStep2.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(secretStep2.headers.get("link")).toBeNull();
   });
 });

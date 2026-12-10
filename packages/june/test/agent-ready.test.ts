@@ -6,7 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { resolveAgent } from "@junejs/core/config";
-import { type DocumentConfig } from "@junejs/core/document";
+import { PRERENDER_ORIGIN, type DocumentConfig } from "@junejs/core/document";
+import { FRAGMENT_ACCEPT } from "@junejs/core/nav-protocol";
 import { route } from "@junejs/core/route";
 
 import { createApp } from "../src/app";
@@ -127,6 +128,10 @@ describe("markdown twin advertised from the HTML", () => {
     expect(htmlPath("/de/index", true)).toBe("/de");
     expect(htmlPath("/docs/x.md", false)).toBe("/docs/x");
     expect(htmlPath("/docs/index.md", false)).toBe("/docs/index");
+    expect(htmlPath("/index.json", true)).toBe("/");
+    expect(htmlPath("/de/index.json", true)).toBe("/de");
+    expect(htmlPath("/posts/hello.json", false)).toBe("/posts/hello");
+    expect(htmlPath("/docs/index.json", false)).toBe("/docs/index");
   });
 
   describe("under i18n", () => {
@@ -212,5 +217,191 @@ describe("markdown frontmatter", () => {
   test("Accept-negotiated markdown carries the same block", async () => {
     const body = await (await get("/users", { accept: "text/markdown" })).text();
     expect(body).toContain('\ncanonical: "https://basic.example/users"\n');
+  });
+});
+
+describe("twin SEO headers and edge-cache guard", () => {
+  test(".md and .json twins emit X-Robots-Tag and canonical Link", async () => {
+    const md = await get("/posts/hello.md");
+    expect(md.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(md.headers.get("link")).toBe('<https://basic.example/posts/hello>; rel="canonical"');
+
+    const json = await get("/users.json");
+    expect(json.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(json.headers.get("link")).toBe('<https://basic.example/users>; rel="canonical"');
+
+    const homeJson = await get("/index.json");
+    expect(homeJson.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(homeJson.headers.get("link")).toBe('<https://basic.example/>; rel="canonical"');
+  });
+
+  test("agent.twinRobots configures or disables X-Robots-Tag (even when agent.enabled is false)", async () => {
+    const disabled = createApp({ appDir: APP_DIR, config: { site, agent: { twinRobots: false } } });
+    const resDisabled = await disabled.fetch(new Request("http://x/users.md"));
+    expect(resDisabled.headers.get("x-robots-tag")).toBeNull();
+    expect(resDisabled.headers.get("link")).toBe('<https://basic.example/users>; rel="canonical"');
+
+    const custom = createApp({ appDir: APP_DIR, config: { site, agent: { twinRobots: "noindex, noarchive" } } });
+    const resCustom = await custom.fetch(new Request("http://x/users.json"));
+    expect(resCustom.headers.get("x-robots-tag")).toBe("noindex, noarchive");
+
+    const agentOff = createApp({ appDir: APP_DIR, config: { site, agent: { enabled: false } } });
+    const resOff = await agentOff.fetch(new Request("http://x/users.md"));
+    expect(resOff.headers.get("x-robots-tag")).toBe("noindex, follow");
+  });
+
+  test("noindex route or unknown origin omits canonical Link while keeping X-Robots-Tag", async () => {
+    const docConfig: DocumentConfig = {
+      site: { name: "T" },
+      speculationRules: null,
+      speculationDelivery: "inline",
+      viewTransitions: false,
+    };
+    let metaCalls = 0;
+    const resolve: RouteResolver = async (p) => {
+      if (p === "/secret") {
+        return {
+          def: route({
+            metadata: () => {
+              metaCalls += 1;
+              return { title: "Secret", robots: "noindex" };
+            },
+            json: () => ({ secret: true }),
+          }),
+          params: {},
+          chain: [],
+        };
+      }
+      if (p === "/open") {
+        return { def: route({ metadata: { title: "Open" }, json: () => ({ open: true }) }), params: {}, chain: [] };
+      }
+      return null;
+    };
+    const p = createPipeline({ docConfig, agent: resolveAgent(undefined), routeList: () => [], resolve });
+
+    const noindexRes = await p.fetch(new Request("https://t.example/secret.md"));
+    expect(noindexRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(noindexRes.headers.get("link")).toBeNull();
+    expect(metaCalls).toBe(1);
+
+    const unknownOriginRes = await p.fetch(new Request(`${PRERENDER_ORIGIN}/open.json`));
+    expect(unknownOriginRes.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(unknownOriginRes.headers.get("link")).toBeNull();
+  });
+
+  test("Accept-negotiated projections emit Cache-Control: private, no-store while explicit extensions do not", async () => {
+    for (const accept of ["text/markdown", "application/json", FRAGMENT_ACCEPT]) {
+      const res = await get("/users", { accept });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+
+    const mdExt = await get("/users.md");
+    expect(mdExt.headers.get("cache-control")).toBeNull();
+
+    const jsonExt = await get("/users.json");
+    expect(jsonExt.headers.get("cache-control")).toBeNull();
+  });
+
+  test("Accept-negotiated early 404s (md: false, missing route, loader error) emit private, no-store", async () => {
+    const docConfig: DocumentConfig = {
+      site: { name: "T", url: "https://t.example" },
+      speculationRules: null,
+      speculationDelivery: "inline",
+      viewTransitions: false,
+    };
+    const resolve: RouteResolver = async (p) => {
+      if (p === "/plain") return { def: route({ md: false, json: () => ({ ok: true }) }), params: {}, chain: [] };
+      if (p === "/boom") {
+        return {
+          def: route<unknown>({
+            load: () => {
+              throw new Error("missing");
+            },
+          }),
+          params: {},
+          chain: [],
+        };
+      }
+      if (p === "/unicode") {
+        return {
+          def: route({ metadata: { canonical: "/中文" }, json: () => ({ ok: true }) }),
+          params: {},
+          chain: [],
+        };
+      }
+      return null;
+    };
+    const p = createPipeline({ docConfig, agent: resolveAgent(undefined), routeList: () => [], resolve });
+
+    const disabledMd = await p.fetch(new Request("https://t.example/plain", { headers: { accept: "text/markdown" } }));
+    expect(disabledMd.status).toBe(404);
+    expect(disabledMd.headers.get("vary")).toBe("accept");
+    expect(disabledMd.headers.get("cache-control")).toBe("private, no-store");
+
+    const disabledMdExt = await p.fetch(new Request("https://t.example/plain.md"));
+    expect(disabledMdExt.status).toBe(404);
+    expect(disabledMdExt.headers.get("cache-control")).toBeNull();
+
+    for (const accept of ["text/markdown", "application/json", FRAGMENT_ACCEPT]) {
+      const missing = await p.fetch(new Request("https://t.example/missing", { headers: { accept } }));
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get("cache-control")).toBe("private, no-store");
+    }
+
+    const missingExt = await p.fetch(new Request("https://t.example/missing.md"));
+    expect(missingExt.status).toBe(404);
+    expect(missingExt.headers.get("cache-control")).toBeNull();
+
+    const boom = await p.fetch(new Request("https://t.example/boom", { headers: { accept: "text/markdown" } }));
+    expect(boom.status).toBe(404);
+    expect(boom.headers.get("cache-control")).toBe("private, no-store");
+
+    const unicodeTwin = await p.fetch(new Request("https://t.example/unicode.md"));
+    expect(unicodeTwin.status).toBe(200);
+    expect(unicodeTwin.headers.get("link")).toBe(`<https://t.example/%E4%B8%AD%E6%96%87>; rel="canonical"`);
+  });
+});
+
+describe("/sitemap.xml route images", () => {
+  test("emits <image:image><image:loc>...</image:loc></image:image> when a route declares images", async () => {
+    const docConfig: DocumentConfig = {
+      site: { name: "T", url: "https://t.example" },
+      speculationRules: null,
+      speculationDelivery: "inline",
+      viewTransitions: false,
+    };
+    const resolve: RouteResolver = async (p) => {
+      if (p === "/") {
+        return {
+          def: route({ metadata: { title: "Home", images: ["/hero.png", { loc: "https://cdn.example/banner.webp" }] } }),
+          params: {},
+          chain: [],
+        };
+      }
+      if (p === "/posts/[slug]") {
+        return {
+          def: route({
+            llms: [{ path: "/posts/a", images: ["/posts/a.png"] }],
+          }),
+          params: {},
+          chain: [],
+        };
+      }
+      return null;
+    };
+    const p = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      routeList: () => ["/", "/posts/[slug]"],
+      resolve,
+    });
+    const res = await p.fetch(new Request("https://t.example/sitemap.xml"));
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+    expect(xml).toContain("<image:image><image:loc>https://t.example/hero.png</image:loc></image:image>");
+    expect(xml).toContain("<image:image><image:loc>https://cdn.example/banner.webp</image:loc></image:image>");
+    expect(xml).toContain("<image:image><image:loc>https://t.example/posts/a.png</image:loc></image:image>");
   });
 });

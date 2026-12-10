@@ -400,4 +400,29 @@ describe("collectSitemapPages", () => {
       expect(await pagesOf(undefined, [{ path: "/en/post" }])).toEqual([{ path: "/en/post" }]);
     });
   });
+
+  test("images: collects from static metadata, static llms, and dynamic llms entries, deduplicated in order", async () => {
+    const resolve = resolverOf({
+      "/about": route({
+        view,
+        metadata: { images: ["/hero.png", { loc: " https://cdn.example/a.jpg " }] },
+        llms: { images: [{ loc: "/hero.png" }, "/team.png"] },
+      }),
+      "/plain": route({ view, metadata: { images: ["   "] } }),
+      "/posts/[slug]": route({
+        view,
+        llms: [
+          { path: "/posts/one", images: ["/one.png", "/one.png", { loc: "https://cdn.example/one.webp" }] },
+          { path: "/posts/two" },
+        ],
+      }),
+    });
+    const pages = await collectSitemapPages(["/about", "/plain", "/posts/[slug]"], resolve);
+    expect(pages).toEqual([
+      { path: "/about", images: ["/hero.png", { loc: "https://cdn.example/a.jpg" }, "/team.png"] },
+      { path: "/plain" },
+      { path: "/posts/one", images: ["/one.png", { loc: "https://cdn.example/one.webp" }] },
+      { path: "/posts/two" },
+    ]);
+  });
 });
