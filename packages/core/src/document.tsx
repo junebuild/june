@@ -171,9 +171,20 @@ function publicOrigin(config: DocumentConfig, pageUrl?: string, onLocaleDomain?:
 export const DEFAULT_HTML_ROBOTS = "max-image-preview:large";
 
 // RFC 6596 HTTP `Link` header value pointing a non-HTML twin (`.md`/`.json`)
-// at its canonical HTML URL.
+// at its canonical HTML URL. Encodes to ASCII so Fetch `Headers.set` never
+// throws a ByteString TypeError on Unicode paths/IDNs while keeping existing
+// percent escapes intact.
 export function canonicalLinkHeader(url: string): string {
-  return `<${url}>; rel="canonical"`;
+  let encoded: string;
+  try {
+    encoded = new URL(url).href;
+  } catch {
+    // Relative URI reference fallback: percent-encode non-ASCII, whitespace,
+    // and angle brackets while preserving existing %XX escapes.
+    encoded = url.replace(/[^\x21-\x7e]|<|>/gu, (ch) => encodeURIComponent(ch));
+  }
+  encoded = encoded.replace(/</g, "%3C").replace(/>/g, "%3E");
+  return `<${encoded}>; rel="canonical"`;
 }
 
 // Resolve `<meta name="robots">` for a document: explicit per-route

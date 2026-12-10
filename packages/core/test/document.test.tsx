@@ -502,7 +502,16 @@ describe("Document robots and canonicalLinkHeader", () => {
     expect(resolveDocumentRobots({ ...baseConfig, site: { ...baseConfig.site, robots: "index, follow" } }, { robots: "" })).toBeUndefined();
   });
 
-  test("canonicalLinkHeader formats RFC 6596 rel=canonical link", () => {
+  test("canonicalLinkHeader formats RFC 6596 rel=canonical link and ASCII-encodes Unicode URLs", () => {
     expect(canonicalLinkHeader("https://acme.com/posts/hello")).toBe(`<https://acme.com/posts/hello>; rel="canonical"`);
+    expect(canonicalLinkHeader("https://example.com/中文")).toBe(`<https://example.com/%E4%B8%AD%E6%96%87>; rel="canonical"`);
+    expect(canonicalLinkHeader("https://example.com/%E4%B8%AD/文")).toBe(
+      `<https://example.com/%E4%B8%AD/%E6%96%87>; rel="canonical"`,
+    );
+    expect(canonicalLinkHeader("https://例子.测试/路徑?q=值")).toBe(
+      `<https://xn--fsqu00a.xn--0zwm56d/%E8%B7%AF%E5%BE%91?q=%E5%80%BC>; rel="canonical"`,
+    );
+    expect(canonicalLinkHeader("/中文/%E4%B8%AD")).toBe(`</%E4%B8%AD%E6%96%87/%E4%B8%AD>; rel="canonical"`);
+    expect(() => new Headers({ link: canonicalLinkHeader("https://example.com/中文") })).not.toThrow();
   });
 });
