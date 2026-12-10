@@ -1,5 +1,15 @@
 # @junejs/server
 
+## 0.2.9
+
+### Patch Changes
+
+- [#434](https://github.com/junebuild/june/pull/434) [`806f3fc`](https://github.com/junebuild/june/commit/806f3fc01db5381187351b08c984f8828eaa4603) Thanks [@linyiru](https://github.com/linyiru)! - Emit `X-Robots-Tag: noindex, follow` (configurable via `agent.twinRobots`) and `Link: <...>; rel="canonical"` on `.md`/`.json` twin responses, guard `Accept`-negotiated clean URLs with `Cache-Control: private, no-store` against edge-cache poisoning, default HTML `robots` to `max-image-preview:large` (`site.robots`), and support `<image:image>` entries in `/sitemap.xml`.
+
+- Updated dependencies [[`806f3fc`](https://github.com/junebuild/june/commit/806f3fc01db5381187351b08c984f8828eaa4603)]:
+  - @junejs/core@0.2.9
+  - @junejs/db@0.2.9
+
 ## 0.2.8
 
 ### Patch Changes
