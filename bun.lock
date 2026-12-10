@@ -214,8 +214,14 @@
         "workers-og": "^0.0.27",
       },
       "peerDependencies": {
+        "@resvg/resvg-js": "^2.6.2",
         "react": "catalog:",
+        "satori": "^0.64.3",
       },
+      "optionalPeers": [
+        "@resvg/resvg-js",
+        "satori",
+      ],
     },
     "packages/pdf": {
       "name": "@junejs/pdf",
