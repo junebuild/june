@@ -302,6 +302,65 @@ describe("twin SEO headers and edge-cache guard", () => {
     const jsonExt = await get("/users.json");
     expect(jsonExt.headers.get("cache-control")).toBeNull();
   });
+
+  test("Accept-negotiated early 404s (md: false, missing route, loader error) emit private, no-store", async () => {
+    const docConfig: DocumentConfig = {
+      site: { name: "T", url: "https://t.example" },
+      speculationRules: null,
+      speculationDelivery: "inline",
+      viewTransitions: false,
+    };
+    const resolve: RouteResolver = async (p) => {
+      if (p === "/plain") return { def: route({ md: false, json: () => ({ ok: true }) }), params: {}, chain: [] };
+      if (p === "/boom") {
+        return {
+          def: route({
+            load: () => {
+              throw new Error("missing");
+            },
+          }),
+          params: {},
+          chain: [],
+        };
+      }
+      if (p === "/unicode") {
+        return {
+          def: route({ metadata: { canonical: "/中文" }, json: () => ({ ok: true }) }),
+          params: {},
+          chain: [],
+        };
+      }
+      return null;
+    };
+    const p = createPipeline({ docConfig, agent: resolveAgent(undefined), routeList: () => [], resolve });
+
+    const disabledMd = await p.fetch(new Request("https://t.example/plain", { headers: { accept: "text/markdown" } }));
+    expect(disabledMd.status).toBe(404);
+    expect(disabledMd.headers.get("vary")).toBe("accept");
+    expect(disabledMd.headers.get("cache-control")).toBe("private, no-store");
+
+    const disabledMdExt = await p.fetch(new Request("https://t.example/plain.md"));
+    expect(disabledMdExt.status).toBe(404);
+    expect(disabledMdExt.headers.get("cache-control")).toBeNull();
+
+    for (const accept of ["text/markdown", "application/json", FRAGMENT_ACCEPT]) {
+      const missing = await p.fetch(new Request("https://t.example/missing", { headers: { accept } }));
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get("cache-control")).toBe("private, no-store");
+    }
+
+    const missingExt = await p.fetch(new Request("https://t.example/missing.md"));
+    expect(missingExt.status).toBe(404);
+    expect(missingExt.headers.get("cache-control")).toBeNull();
+
+    const boom = await p.fetch(new Request("https://t.example/boom", { headers: { accept: "text/markdown" } }));
+    expect(boom.status).toBe(404);
+    expect(boom.headers.get("cache-control")).toBe("private, no-store");
+
+    const unicodeTwin = await p.fetch(new Request("https://t.example/unicode.md"));
+    expect(unicodeTwin.status).toBe(200);
+    expect(unicodeTwin.headers.get("link")).toBe(`<https://t.example/%E4%B8%AD%E6%96%87>; rel="canonical"`);
+  });
 });
 
 describe("/sitemap.xml route images", () => {

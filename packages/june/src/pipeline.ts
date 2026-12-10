@@ -593,6 +593,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     // with the API's own JSON error/index whatever Accept negotiated — app
     // routes under /api were already given their chance.
     unmatched?: Request,
+    via?: Negotiated["via"],
   ): Promise<Response> | Response {
     if (unmatched && agent.api) {
       const url = new URL(unmatched.url);
@@ -601,12 +602,16 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     // Agents get a 404 they can act on: Markdown for an Accept: text/markdown (or
     // .md) request, structured JSON for other data clients — both pointing at the
     // discovery surfaces. Humans get the rendered NotFound document. The body
-    // depends on Accept, so every variant says so to caches.
+    // depends on Accept, so every variant says so to caches — and Accept-negotiated
+    // clean URLs also carry `private, no-store` so edge caches ignoring Vary never
+    // serve a machine 404 to a browser.
+    const cacheHeaders: Record<string, string> =
+      via === "accept" ? { vary: "accept", "cache-control": "private, no-store" } : { vary: "accept" };
     if (target === "md") {
       return discoveryLinks().then((links) =>
         text(notFoundMarkdown(pathname, links), "text/markdown; charset=utf-8", {
           status: 404,
-          headers: { vary: "accept" },
+          headers: cacheHeaders,
         }),
       );
     }
@@ -614,7 +619,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       return discoveryLinks().then((links) =>
         Response.json(
           { error: "Not Found", code: "not_found", path: pathname, hint: notFoundHint(links) },
-          { status: 404, headers: { vary: "accept" } },
+          { status: 404, headers: cacheHeaders },
         ),
       );
     }
@@ -721,7 +726,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     // "fragment" isn't a declarable projection (it's the view rendered without the
     // shell), so it's never disabled — exclude it from the check.
     if (target !== "fragment" && def[target] === false) {
-      return notFoundResponse(target, ctx.url.pathname, ctx.locale);
+      return notFoundResponse(target, ctx.url.pathname, ctx.locale, undefined, via);
     }
 
     const meta = resolveMeta(def, data, ctx);
@@ -1030,7 +1035,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // --- routes ----------------------------------------------------------
       const { target, pathname, via, speculative } = negotiate(url, request, routeBase);
       const resolved = await resolveRoute(pathname);
-      if (!resolved) return notFoundResponse(target, pathname, locale, request);
+      if (!resolved) return notFoundResponse(target, pathname, locale, request, via);
 
       // ctx is identity/request only; db/kv/blob are ambient (read from the
       // request scope this whole handler runs inside — see runInScope below).
@@ -1068,7 +1073,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         data = resolved.def.load ? await resolved.def.load(ctx) : undefined;
       } catch {
         // unknown slug etc. → 404 (segment error boundaries are a later milestone)
-        return notFoundResponse(target, pathname, locale);
+        return notFoundResponse(target, pathname, locale, undefined, via);
       }
       return renderProjection(resolved, target, data, ctx, via);
   }
