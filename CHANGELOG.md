@@ -14,6 +14,19 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-10
+
+Absolute URLs in `<link rel="alternate" hreflang>` tags. No migration is needed.
+
+### Fixed
+
+- `@junejs/core` (`Document`) now resolves same-origin `<link rel="alternate" hreflang>` tags
+  to fully-qualified absolute URLs when a public origin is available (`site.url`, deploy
+  domain, or live request origin), including any deploy `basePath` — matching `/sitemap.xml`
+  and satisfying Google Search Central's hreflang guidelines and Lighthouse's `hreflang`
+  audit. Cross-origin locale domain URLs pass through unchanged, and same-origin links fall
+  back to root-relative paths when no public origin is known (#437, #438).
+
 ## [0.2.9] - 2026-12-10
 
 SEO headers and edge-cache safety for `.md`/`.json` twins, multimodal rich-preview defaults,
@@ -709,7 +722,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/junebuild/june/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/junebuild/june/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/junebuild/june/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/junebuild/june/compare/v0.2.6...v0.2.7
