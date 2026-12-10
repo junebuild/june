@@ -303,3 +303,46 @@ describe("twin SEO headers and edge-cache guard", () => {
     expect(jsonExt.headers.get("cache-control")).toBeNull();
   });
 });
+
+describe("/sitemap.xml route images", () => {
+  test("emits <image:image><image:loc>...</image:loc></image:image> when a route declares images", async () => {
+    const docConfig: DocumentConfig = {
+      site: { name: "T", url: "https://t.example" },
+      speculationRules: null,
+      speculationDelivery: "inline",
+      viewTransitions: false,
+    };
+    const resolve: RouteResolver = async (p) => {
+      if (p === "/") {
+        return {
+          def: route({ metadata: { title: "Home", images: ["/hero.png", { loc: "https://cdn.example/banner.webp" }] } }),
+          params: {},
+          chain: [],
+        };
+      }
+      if (p === "/posts/[slug]") {
+        return {
+          def: route({
+            llms: [{ path: "/posts/a", images: ["/posts/a.png"] }],
+          }),
+          params: {},
+          chain: [],
+        };
+      }
+      return null;
+    };
+    const p = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      routeList: () => ["/", "/posts/[slug]"],
+      resolve,
+    });
+    const res = await p.fetch(new Request("https://t.example/sitemap.xml"));
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+    expect(xml).toContain("<image:image><image:loc>https://t.example/hero.png</image:loc></image:image>");
+    expect(xml).toContain("<image:image><image:loc>https://cdn.example/banner.webp</image:loc></image:image>");
+    expect(xml).toContain("<image:image><image:loc>https://t.example/posts/a.png</image:loc></image:image>");
+  });
+});

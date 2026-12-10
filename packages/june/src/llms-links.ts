@@ -22,7 +22,7 @@
 // longer be listed by that bare path. It is listed by a locale URL ("/en/en").
 import type { LlmsLink, SitemapPage } from "@junejs/core/discovery";
 import { type I18nConfig, localePageHref, matchPinnedLocale } from "@junejs/core/i18n";
-import type { BrandedRoute, LlmsEntry, Metadata } from "@junejs/core/route";
+import type { BrandedRoute, LlmsEntry, Metadata, SitemapImage } from "@junejs/core/route";
 
 import type { RouteResolver } from "./pipeline";
 
@@ -221,18 +221,28 @@ export async function collectSitemapPages(
   const listed = await listRoutes(routes, resolve);
   const pages = new Map<string, SitemapPage>();
   const written = new Map<string, string[]>(); // static build + i18n: page → its prerendered paths
-  const add = (key: string, lastModified?: string | Date) => {
+  const imageSeen = new Map<string, Set<string>>();
+  const add = (key: string, lastModified?: string | Date, images?: Array<string | SitemapImage>) => {
     const page = pages.get(key) ?? { path: key };
     pages.set(key, page);
     // first date wins: a page listed twice keeps the one it already has
     if (lastModified && !page.lastModified) page.lastModified = lastModified;
+    if (!images?.length) return;
+    let seen = imageSeen.get(key);
+    if (!seen) imageSeen.set(key, (seen = new Set()));
+    for (const item of images) {
+      const loc = (typeof item === "string" ? item : item.loc).trim();
+      if (!loc || seen.has(loc)) continue;
+      seen.add(loc);
+      (page.images ??= []).push(typeof item === "string" ? loc : { loc });
+    }
   };
-  for (const { route, def, dynamic, entries = [] } of listed) {
+  for (const { route, def, dynamic, entries = [], meta } of listed) {
     // A static route is exactly one URL — its own. An entry naming another path
     // (an llms.txt pointer elsewhere) is not a page this route serves.
     if (!dynamic) {
-      add(trim(route));
-      for (const e of ownEntries(site, route, entries)) add(trim(route), e.lastModified);
+      add(trim(route), undefined, meta?.images);
+      for (const e of ownEntries(site, route, entries)) add(trim(route), e.lastModified, e.images);
       continue;
     }
     const keys: string[] = [];
@@ -240,7 +250,7 @@ export async function collectSitemapPages(
       if (!e.path) continue;
       const key = locate(site, e.path).key;
       keys.push(key);
-      add(key, e.lastModified);
+      add(key, e.lastModified, e.images);
     }
     if (!opts.staticPaths || !def.staticPaths) continue;
     const sp = typeof def.staticPaths === "function" ? await def.staticPaths() : def.staticPaths;
