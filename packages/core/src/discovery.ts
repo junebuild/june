@@ -8,6 +8,9 @@ import type { AgentConfig, SiteConfig } from "./config";
 import { withBasePath, type DocumentConfig } from "./document";
 import { localeAlternates, localePageHrefs, type I18nConfig } from "./i18n";
 import { fitCardText, mcpServerIdentity, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./mcp";
+import type { SitemapImage } from "./route";
+
+export type { SitemapImage } from "./route";
 
 function toolNames() {
   return [...ACTION_REGISTRY.values()]
@@ -175,6 +178,7 @@ export type SitemapPage = {
   lastModified?: string | Date;
   alternates?: false | string[];
   prerendered?: string[];
+  images?: Array<string | SitemapImage>;
 };
 
 // <lastmod> wants a W3C datetime. A Date at UTC midnight (a YAML `date: 2026-06-12`
@@ -204,6 +208,24 @@ function w3cDate(v: string | Date | undefined): string | undefined {
 const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+function imageLocs(
+  images: Array<string | SitemapImage> | undefined,
+  abs: (href: string) => string,
+): string[] {
+  if (!images?.length) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of images) {
+    const raw = (typeof item === "string" ? item : item.loc).trim();
+    if (!raw) continue;
+    const url = abs(raw);
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+  }
+  return out;
+}
+
 // `opts.staticBuild`: the file is being prerendered for a static host, where a
 // URL is a file or a 404. Under i18n a bare path no locale owns is no entry on
 // any host: it negotiates, so it is no one page. A server keeps it for the one
@@ -228,11 +250,18 @@ export function sitemapXml(
   const host = i18n ? new URL(origin).host : "";
   const protocol = i18n ? new URL(origin).protocol.replace(":", "") : "";
   const abs = (href: string) => (href.startsWith("http") ? href : `${origin}${href}`);
+  let hasImages = false;
   const urls = pages
-    .flatMap(({ path: r, lastModified, alternates: only, prerendered }) => {
+    .flatMap(({ path: r, lastModified, alternates: only, prerendered, images }) => {
       const date = w3cDate(lastModified);
       const lastmod = date ? `<lastmod>${date}</lastmod>` : "";
-      if (!i18n) return [`  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}</url>`];
+      const imgs = imageLocs(images, abs).map(
+        (loc) => `<image:image><image:loc>${xmlEscape(loc)}</image:loc></image:image>`,
+      );
+      if (!i18n) {
+        if (imgs.length) hasImages = true;
+        return [`  <url><loc>${xmlEscape(origin + r)}</loc>${lastmod}${imgs.join("")}</url>`];
+      }
       const at = { currentHost: host, protocol, only };
       const links = localeAlternates(i18n, r, at).map(
         (a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`,
@@ -240,15 +269,18 @@ export function sitemapXml(
       const hrefs = localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild });
       // a page with files of its own is listed where those are, and nowhere else
       const written = prerendered && new Set(prerendered);
-      return (written ? hrefs.filter((h) => written.has(h)) : hrefs).map((href) => {
-        const lines = [`<loc>${xmlEscape(abs(href))}</loc>`, ...(lastmod ? [lastmod] : []), ...links];
+      const emitted = written ? hrefs.filter((h) => written.has(h)) : hrefs;
+      if (emitted.length && imgs.length) hasImages = true;
+      return emitted.map((href) => {
+        const lines = [`<loc>${xmlEscape(abs(href))}</loc>`, ...(lastmod ? [lastmod] : []), ...links, ...imgs];
         return `  <url>\n${lines.map((l) => `    ${l}`).join("\n")}\n  </url>`;
       });
     })
     .join("\n");
   const ns =
     `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"` +
-    (i18n ? ` xmlns:xhtml="http://www.w3.org/1999/xhtml"` : "");
+    (i18n ? ` xmlns:xhtml="http://www.w3.org/1999/xhtml"` : "") +
+    (hasImages ? ` xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"` : "");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset ${ns}>\n${urls}\n</urlset>\n`;
 }
 

@@ -44,6 +44,10 @@ import { validateOriginPolicy } from "./origin-policy";
 //            built-in nodes by @id: "<site-home>#website", "<site-home>#organization",
 //            where <site-home> is the public origin + basePath + "/"
 //            (e.g. "https://acme.github.io/docs/#website").
+//   robots   site-wide default `<meta name="robots">` content for indexable HTML
+//            pages (default "max-image-preview:large", enabling rich previews in
+//            Google Search / AI Overviews). Set to `false` to emit no default tag;
+//            per-route `metadata.robots` overrides it completely.
 export type SiteConfig = {
   name?: string;
   shortName?: string;
@@ -56,6 +60,7 @@ export type SiteConfig = {
   themeColor?: string | { light: string; dark: string };
   organization?: SiteOrganization;
   jsonLd?: JsonLdNode | JsonLdNode[];
+  robots?: string | false;
 };
 
 // A schema.org node, as plain JSON (it freezes into the worker manifest).
@@ -104,12 +109,18 @@ export type AgentRuntimeConfig = {
   channels: boolean; // mount discovered channels/* at their paths (slack/crisp/…)
 };
 
+export const DEFAULT_TWIN_ROBOTS = "noindex, follow";
+
 export type AgentConfig = {
   enabled: boolean; // master switch
   discovery: boolean; // Link header, llms.txt, sitemap, api-catalog, mcp server-card, ai-catalog (ARD), agent skills
   mcp: boolean; // the /mcp execution endpoint
   api: boolean; // the REST projection: POST /api/<action id> + /openapi.json
   webmcp: boolean; // inject WebMCP tool registrations into the view
+  // Value for the `X-Robots-Tag` header on `.md` and `.json` page twins
+  // (default "noindex, follow" so search engines index the canonical HTML route
+  // rather than duplicate machine projections). Set `false` to omit the header.
+  twinRobots: string | false;
   // Which browsers may call /mcp and /api/<id> (#308; see OriginPolicy in ./origin-policy).
   //   allowedOrigins — origins allowed besides the site's own, e.g. a separate web app
   //                    that calls the API from the browser. A request without an
@@ -337,6 +348,7 @@ const DEFAULT_AGENT: AgentConfig = {
   mcp: true,
   api: true,
   webmcp: true,
+  twinRobots: DEFAULT_TWIN_ROBOTS,
   runtime: DEFAULT_RUNTIME,
 };
 
@@ -393,9 +405,19 @@ export function resolveAgent(partial?: AgentConfigInput): AgentConfig {
     chat: { ...DEFAULT_RUNTIME.chat, ...(partial?.runtime?.chat ?? {}) },
   };
   const merged: AgentConfig = { ...DEFAULT_AGENT, ...(partial ?? {}), runtime };
-  // The master switch turns the whole agent surface off (including the runtime).
+  // The master switch turns the whole agent surface off (including the runtime),
+  // but `.md`/`.json` route projections still serve when defined, so `twinRobots`
+  // remains respected.
   if (!merged.enabled) {
-    return { enabled: false, discovery: false, mcp: false, api: false, webmcp: false, runtime: { ...runtime, enabled: false } };
+    return {
+      enabled: false,
+      discovery: false,
+      mcp: false,
+      api: false,
+      webmcp: false,
+      twinRobots: merged.twinRobots,
+      runtime: { ...runtime, enabled: false },
+    };
   }
   return merged;
 }

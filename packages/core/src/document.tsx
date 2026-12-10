@@ -165,6 +165,30 @@ function publicOrigin(config: DocumentConfig, pageUrl?: string, onLocaleDomain?:
   return config.deployOrigin ?? live;
 }
 
+// Default `<meta name="robots">` value on indexable HTML pages: enables large
+// image previews for Google Search / AI Overviews unless the site disables it
+// (`site.robots: false`) or a route sets its own `metadata.robots`.
+export const DEFAULT_HTML_ROBOTS = "max-image-preview:large";
+
+// RFC 6596 HTTP `Link` header value pointing a non-HTML twin (`.md`/`.json`)
+// at its canonical HTML URL.
+export function canonicalLinkHeader(url: string): string {
+  return `<${url}>; rel="canonical"`;
+}
+
+// Resolve `<meta name="robots">` for a document: explicit per-route
+// `metadata.robots` always wins (so `noindex` pages never receive
+// `max-image-preview:large`); otherwise `site.robots`, defaulting to
+// `DEFAULT_HTML_ROBOTS` (`false` disables the default tag).
+export function resolveDocumentRobots(
+  config: DocumentConfig,
+  metadata?: Metadata,
+): string | undefined {
+  if (metadata?.robots !== undefined) return metadata.robots || undefined;
+  if (config.site.robots === false) return undefined;
+  return config.site.robots ?? DEFAULT_HTML_ROBOTS;
+}
+
 // The canonical URL of a page's HTML form, for surfaces rendered outside the
 // Document (the markdown projection's frontmatter). Same rules as the <link
 // rel="canonical"> the Document emits: metadata.canonical wins, else the public
@@ -367,6 +391,7 @@ export function Document({
     return origin ? origin + withBase(u) : undefined;
   };
   const canonical = pageCanonical(config, metadata, pageUrl, pageUrl && new URL(pageUrl).pathname, onLocaleDomain);
+  const robots = resolveDocumentRobots(config, metadata);
   const favicon = config.site.icon ?? config.icons?.primary ?? "/favicon.svg";
   const themeColor = resolveThemeColor(config);
   const docLang = lang ?? config.site.lang ?? "en";
@@ -401,7 +426,7 @@ export function Document({
         {alternates?.map((a) => (
           <link key={a.hreflang} rel="alternate" hrefLang={a.hreflang} href={withBase(a.href)} />
         ))}
-        {metadata?.robots ? <meta name="robots" content={metadata.robots} /> : null}
+        {robots ? <meta name="robots" content={robots} /> : null}
         <meta property="og:title" content={ogTitle} />
         {ogDescription ? <meta property="og:description" content={ogDescription} /> : null}
         <meta property="og:type" content={og?.type ?? "website"} />
