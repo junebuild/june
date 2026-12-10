@@ -515,3 +515,66 @@ describe("Document robots and canonicalLinkHeader", () => {
     expect(() => new Headers({ link: canonicalLinkHeader("https://example.com/中文") })).not.toThrow();
   });
 });
+
+describe("Document hreflang alternates", () => {
+  const render = (props: Partial<React.ComponentProps<typeof Document>> = {}) =>
+    renderToStaticMarkup(
+      <Document config={baseConfig} {...props}>
+        <main />
+      </Document>,
+    );
+
+  const alternates = [
+    { hreflang: "en", href: "/en/about" },
+    { hreflang: "ja", href: "/ja/about" },
+    { hreflang: "fr", href: "https://example.fr/about" },
+    { hreflang: "x-default", href: "/en/about" },
+  ];
+
+  test("resolves root-relative alternates to absolute URLs when a public origin is available; cross-origin passes through", () => {
+    // site.url wins over a live request origin (e.g. localhost in dev or proxy)
+    const fromSiteUrl = render({
+      config: { ...baseConfig, site: { ...baseConfig.site, url: "https://example.com/" } },
+      pageUrl: "http://localhost:3000/en/about",
+      alternates,
+    });
+    expect(fromSiteUrl).toContain(`<link rel="alternate" hrefLang="en" href="https://example.com/en/about"/>`);
+    expect(fromSiteUrl).toContain(`<link rel="alternate" hrefLang="ja" href="https://example.com/ja/about"/>`);
+    expect(fromSiteUrl).toContain(`<link rel="alternate" hrefLang="fr" href="https://example.fr/about"/>`);
+    expect(fromSiteUrl).toContain(`<link rel="alternate" hrefLang="x-default" href="https://example.com/en/about"/>`);
+
+    // deployOrigin + basePath resolves root-relative alternates under the subpath, never touching cross-origin URLs
+    const fromDeploy = render({
+      config: { ...baseConfig, deployOrigin: "https://acme.com", basePath: "/docs" },
+      pageUrl: "https://prerender.june/en/about",
+      alternates,
+    });
+    expect(fromDeploy).toContain(`<link rel="alternate" hrefLang="en" href="https://acme.com/docs/en/about"/>`);
+    expect(fromDeploy).toContain(`<link rel="alternate" hrefLang="ja" href="https://acme.com/docs/ja/about"/>`);
+    expect(fromDeploy).toContain(`<link rel="alternate" hrefLang="fr" href="https://example.fr/about"/>`);
+    expect(fromDeploy).toContain(`<link rel="alternate" hrefLang="x-default" href="https://acme.com/docs/en/about"/>`);
+
+    // live request origin when neither site.url nor deployOrigin is set
+    const fromRequest = render({
+      pageUrl: "https://live.example/en/about",
+      alternates,
+    });
+    expect(fromRequest).toContain(`<link rel="alternate" hrefLang="en" href="https://live.example/en/about"/>`);
+    expect(fromRequest).toContain(`<link rel="alternate" hrefLang="fr" href="https://example.fr/about"/>`);
+  });
+
+  test("falls back to root-relative with basePath when no public origin is known", () => {
+    for (const pageUrl of ["https://prerender.june/en/about", undefined]) {
+      const html = render({
+        config: { ...baseConfig, basePath: "/docs" },
+        pageUrl,
+        alternates,
+      });
+      expect(html).not.toContain("prerender.june");
+      expect(html).toContain(`<link rel="alternate" hrefLang="en" href="/docs/en/about"/>`);
+      expect(html).toContain(`<link rel="alternate" hrefLang="ja" href="/docs/ja/about"/>`);
+      expect(html).toContain(`<link rel="alternate" hrefLang="fr" href="https://example.fr/about"/>`);
+      expect(html).toContain(`<link rel="alternate" hrefLang="x-default" href="/docs/en/about"/>`);
+    }
+  });
+});

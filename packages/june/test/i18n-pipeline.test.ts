@@ -219,9 +219,9 @@ describe("document <html lang>/<dir>", () => {
     // https request → cross-origin alternates inherit the scheme. React keeps the
     // typed hrefLang prop's casing (HTML attrs are case-insensitive → crawler-safe).
     const html = await (await viewPipeline({ i18n })("https://example.com/de/page")).text();
-    expect(html).toContain('rel="alternate" hrefLang="de" href="/de/page"');
+    expect(html).toContain('rel="alternate" hrefLang="de" href="https://example.com/de/page"');
     expect(html).toContain('rel="alternate" hrefLang="fr" href="https://example.fr/page"');
-    expect(html).toContain('hrefLang="x-default" href="/page"');
+    expect(html).toContain('hrefLang="x-default" href="https://example.com/page"');
   });
 
   test("no i18n → no hreflang", async () => {
@@ -269,7 +269,7 @@ describe("hreflang alternates narrowed by the page (Metadata.alternates)", () =>
         ...(opts.loading ? { loading: () => React.createElement("i", null, "…") } : {}),
       }),
     });
-    return (path: string) => pipeline.fetch(new Request(`https://example.com${path}`));
+    return (path: string) => pipeline.fetch(new Request(new URL(path, "https://example.com")));
   };
   const hreflangs = (html: string) =>
     [...html.matchAll(/<link rel="alternate" hrefLang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1]!, m[2]!] as const);
@@ -286,8 +286,8 @@ describe("hreflang alternates narrowed by the page (Metadata.alternates)", () =>
     const get = fetcher((locales) => ({ alternates: locales }));
     const links = hreflangs(await (await get("/zh-tw/local")).text());
     expect(links).toEqual([
-      ["zh-TW", "/zh-tw/local"],
-      ["x-default", "/zh-tw/local"],
+      ["zh-TW", "https://example.com/zh-tw/local"],
+      ["x-default", "https://example.com/zh-tw/local"],
     ]);
     for (const [, href] of links) expect((await get(href)).status).toBe(200);
     // a fully translated entry keeps the full set
@@ -298,8 +298,8 @@ describe("hreflang alternates narrowed by the page (Metadata.alternates)", () =>
     const get = fetcher((locales) => ({ alternates: locales }));
     const links = hreflangs(await (await get("/ja/abroad")).text());
     expect(links).toEqual([
-      ["en", "/en/abroad"],
-      ["ja", "/ja/abroad"],
+      ["en", "https://example.com/en/abroad"],
+      ["ja", "https://example.com/ja/abroad"],
     ]);
     for (const [, href] of links) expect((await get(href)).status).toBe(200);
   });

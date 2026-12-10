@@ -432,10 +432,17 @@ export function Document({
         {config.aiCatalog ? (
           <link rel="ai-catalog" href={withBase(config.aiCatalog)} type="application/json" />
         ) : null}
-        {/* A same-origin alternate is root-relative, so it lives under the deploy
-            basePath like every other page URL (the sitemap lists the same). */}
+        {/* Google's hreflang spec and Lighthouse require fully-qualified URLs:
+            resolve same-origin alternates against the public origin (with
+            basePath, matching the sitemap), falling back to root-relative when
+            no public origin is known. Cross-origin alternates pass through. */}
         {alternates?.map((a) => (
-          <link key={a.hreflang} rel="alternate" hrefLang={a.hreflang} href={withBase(a.href)} />
+          <link
+            key={a.hreflang}
+            rel="alternate"
+            hrefLang={a.hreflang}
+            href={absolute(a.href) ?? withBase(a.href)}
+          />
         ))}
         {robots ? <meta name="robots" content={robots} /> : null}
         <meta property="og:title" content={ogTitle} />

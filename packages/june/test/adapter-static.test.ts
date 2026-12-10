@@ -182,14 +182,14 @@ describe("staticSite() target — e2e (real juneBuild over an i18n app)", () => 
     // robots.txt belongs at the domain root, which a basePath site doesn't own
     expect(has("robots.txt")).toBe(false);
 
-    // the page head's hreflang alternates agree with the sitemap: under the subpath
+    // the page head's hreflang alternates agree with the sitemap: absolute under the subpath
     const html = await read("about/index.html");
     const head = [...html.matchAll(/<link rel="alternate" hrefLang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]);
-    expect(head).toContainEqual(["de", "/base/de/about"]);
-    expect(head).toContainEqual(["en", "/base/about"]);
+    expect(head).toContainEqual(["de", `${PUBLIC}/de/about`]);
+    expect(head).toContainEqual(["en", `${PUBLIC}/about`]);
+    expect(head).toContainEqual(["x-default", `${PUBLIC}/about`]);
     for (const [lang, href] of head) {
-      if (lang === "x-default") continue;
-      expect(alternates).toContainEqual([lang, `https://user.example.io${href}`]);
+      expect(alternates).toContainEqual([lang, href]);
     }
 
     await expectNoPrerenderHost(outDir!);
