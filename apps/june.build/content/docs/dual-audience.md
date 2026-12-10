@@ -39,6 +39,11 @@ from the page's metadata — `title`, `description`, `canonical` — so an agent
 gets the same facts the HTML `<head>` carries. Actions are the capability surface —
 each `defineAction()` is an MCP tool at `/mcp` (and a browser WebMCP tool).
 
+The two audiences stay cleanly separated: zero-JS SSR HTML powers Google
+Search, AI Overviews, and AI Mode without SPA JavaScript rendering or
+hydration complexity, while `.md`, `.json`, `/llms.txt`, and `/mcp` serve
+direct AI agents and developer workflows.
+
 ## What agents discover automatically
 
 - `/llms.txt` — route map + the framework's canonical names
@@ -55,6 +60,9 @@ each `defineAction()` is an MCP tool at `/mcp` (and a browser WebMCP tool).
   on, and the route doesn't set `md = false`)
 - `Vary: Accept` on pages — the same URL answers HTML or Markdown (whichever the
   client's `Accept` ranks higher, q-values included), so caches key on the header
+- `X-Robots-Tag: noindex, follow` and RFC 6596 `Link: <...>; rel="canonical"`
+  on `.md` and `.json` twins by default — search crawlers index the canonical
+  HTML route instead of duplicating crawl budget on machine projections
 - A 404 an agent can act on: `Accept: text/markdown` (or a `.md` URL) gets a
   Markdown 404 linking `/llms.txt`, `/sitemap.xml`, `/mcp` and `/openapi.json`;
   JSON clients get `{ error, code: "not_found", path, hint }`

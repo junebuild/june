@@ -30,6 +30,8 @@ required.
 
 ## What goes in llms.txt
 
+`llms.txt` is for AI agents, while `/sitemap.xml` and SSR HTML serve search
+engines (Google ignores `llms.txt` for ranking and AI features).
 [llmstxt.org](https://llmstxt.org) asks for a **curated** file, not a sitemap:
 links grouped under H2 sections, each with a one-line description, and an
 `## Optional` section for links an agent can skip when its context is short.
@@ -75,7 +77,7 @@ export const llms = (): LlmsEntry[] =>
 ```
 
 An entry is `{ path, title?, description?, section?, optional?,
-lastModified?, alternates? }`. A static
+lastModified?, alternates?, images? }`. A static
 route can export a single object (`export const llms = { section: "Project" }`)
 to change its section, and `export const llms = false` leaves a route out.
 Sections appear in the order they're first seen, and `## Optional` is always
@@ -137,6 +139,28 @@ export const llms = (): LlmsEntry[] =>
   DOCS.map((d) => ({
     path: `/docs/${d.slug}`,
     lastModified: d.data.updated ?? d.data.date,
+  }));
+```
+
+Pages can also advertise images in `/sitemap.xml` as `<image:image>` entries
+(`xmlns:image` is added automatically when any URL carries images). Pass
+`images` as an array of URL strings or `{ loc }` objects — on static `metadata`
+for static routes, or on `llms` entries for dynamic routes. Root-relative paths
+resolve against the sitemap's public origin, and duplicate URLs per page are
+deduplicated:
+
+```ts
+// Static route
+export const metadata = {
+  title: "Architecture",
+  images: ["/diagrams/pipeline.png"],
+};
+
+// Dynamic route
+export const llms = (): LlmsEntry[] =>
+  POSTS.map((p) => ({
+    path: `/blog/${p.slug}`,
+    images: p.cover ? [p.cover] : undefined,
   }));
 ```
 

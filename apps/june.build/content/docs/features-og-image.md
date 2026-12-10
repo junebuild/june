@@ -57,6 +57,11 @@ needed for a link to unfurl as a card:
   the page's title and description, `site.name`, and the document language.
 - `og:url` and `<link rel="canonical">` — the page's URL without its query
   string. `metadata.canonical` overrides it; `noindex` pages get none.
+- `<meta name="robots" content="max-image-preview:large">` on indexable HTML
+  pages by default — enables rich image previews in Google Search and AI
+  Overviews. Configure or disable it in `june.config.ts` via `site.robots`
+  (`false` to omit); per-route `metadata.robots` overrides it completely, so
+  `noindex` pages never receive it.
 - `twitter:card` — `summary_large_image` when the page has an image, else
   `summary`. `site.twitter` adds `twitter:site`.
 - JSON-LD on the homepage, including a locale's home (`/de`): a schema.org
