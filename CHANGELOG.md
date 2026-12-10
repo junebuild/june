@@ -14,6 +14,42 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-10
+
+SEO headers and edge-cache safety for `.md`/`.json` twins, multimodal rich-preview defaults,
+and optional peer declarations in `@junejs/og`. No migration is needed.
+
+### Added
+
+- `.md` and `.json` page twins now emit `X-Robots-Tag: noindex, follow` (configurable or
+  disableable via `agent.twinRobots`) and an RFC 6596 `Link: <...>; rel="canonical"` header
+  pointing at the canonical HTML URL across both the core render pipeline and Cloudflare
+  Workers prerendered assets (`withAssets`), preserving per-route `metadata.canonical` and
+  `noindex` overrides (#431, #434).
+- Indexable HTML pages now emit `<meta name="robots" content="max-image-preview:large">` by
+  default for rich previews in Google Search and AI Overviews, configurable or disableable via
+  `site.robots` (`false` to omit) and overridden by per-route `metadata.robots` (#431, #434).
+- `/sitemap.xml` now supports optional `<image:image>` entries via `images` on static route
+  `metadata` and dynamic `llms` entries, emitting the `xmlns:image` namespace only when images
+  are declared (#431, #434).
+- Added a `README.md` to `@junejs/og` documenting its exports and Node.js / Bun installation
+  (#432, #433).
+
+### Changed
+
+- `Accept`-negotiated non-HTML projections (`text/markdown`, `application/json`, and
+  client-router fragments — including negotiated 404s) served at clean HTML URLs now carry
+  `Cache-Control: private, no-store` so edge caches that ignore `Vary: Accept` (such as
+  Cloudflare Free/Pro) never cache machine responses under the HTML URL; explicit `.md` and
+  `.json` twin URLs remain cacheable (#431, #434).
+
+### Fixed
+
+- `@junejs/og` now declares `satori` (`^0.64.3`) and `@resvg/resvg-js` (`^2.6.2`) as optional
+  `peerDependencies` (`peerDependenciesMeta.*.optional: true`) so Node.js and Bun consumers
+  get peer resolution without pulling native dependencies into Workers or Edge builds (#432,
+  #433).
+
 ## [0.2.8] - 2026-12-09
 
 Bun 1.4.5 compatibility in `@junejs/cli` and a repo toolchain upgrade. No migration is needed.
@@ -673,7 +709,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/junebuild/june/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/junebuild/june/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/junebuild/june/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/junebuild/june/compare/v0.2.5...v0.2.6
