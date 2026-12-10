@@ -314,7 +314,7 @@ describe("twin SEO headers and edge-cache guard", () => {
       if (p === "/plain") return { def: route({ md: false, json: () => ({ ok: true }) }), params: {}, chain: [] };
       if (p === "/boom") {
         return {
-          def: route({
+          def: route<unknown>({
             load: () => {
               throw new Error("missing");
             },
