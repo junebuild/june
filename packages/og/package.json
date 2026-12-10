@@ -50,7 +50,17 @@
   "homepage": "https://june.build",
   "license": "MIT",
   "peerDependencies": {
-    "react": "catalog:"
+    "@resvg/resvg-js": "^2.6.2",
+    "react": "catalog:",
+    "satori": "^0.64.3"
+  },
+  "peerDependenciesMeta": {
+    "@resvg/resvg-js": {
+      "optional": true
+    },
+    "satori": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",

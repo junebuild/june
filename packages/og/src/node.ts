@@ -2,9 +2,9 @@
 // Uses satori (JSX → SVG) + @resvg/resvg-js (SVG → PNG, native binding).
 // Native bindings are fine for Vercel Node.js functions too; only Edge functions need WASM.
 //
-// Modules are loaded via `new Function("return import(m)")` so TypeScript does not
+// Modules are loaded lazily via `new Function("return import(m)")` so TypeScript does not
 // attempt to resolve them at compile time — satori and @resvg/resvg-js are optional
-// devDependencies of @junejs/og and are never installed by downstream consumers.
+// peerDependencies so Workers/Edge consumers don't require them, while Node/Bun get peer resolution.
 import type { ReactElement } from "react";
 
 import { ogResponseHeaders } from "./headers";
