@@ -317,13 +317,42 @@ export async function juneBuild(
     imports.push(`import extra from ${JSON.stringify(importPath(genDir, builtExtraFile))};`);
   }
 
+  // ---- public/ scan (reused below for verbatim copy) ---------------------
+  // Only a REAL directory: a symlinked public/ (e.g. `public -> ..`) would copy
+  // files from OUTSIDE the app root into the deploy output. collectFiles already
+  // drops symlinked entries UNDER public/ (Dirent.isFile()/isDirectory()); this
+  // guards the root itself. lstatSync doesn't follow the symlink, so a symlinked
+  // public/ has isDirectory() === false.
+  const publicDir = join(appRoot, "public");
+  let publicIsDir = false;
+  try {
+    publicIsDir = lstatSync(publicDir).isDirectory();
+  } catch {
+    /* no public/ */
+  }
+  if (existsSync(publicDir) && !publicIsDir) {
+    console.warn(`[june] public/ is not a real directory (symlink?) — skipped`);
+  }
+  const rawPublicFiles = publicIsDir ? await collectFiles(publicDir) : [];
+  // Verbatim public/ .md/.json files are static data, not page twins.
+  const excludeTwins = rawPublicFiles
+    .filter((rel) => rel.split("/")[0] !== RESERVED_PREFIX && (rel.endsWith(".md") || rel.endsWith(".json")))
+    .map((rel) => `/${rel}`);
+
   // The Link header is frozen here from the same builder the pipeline uses, so
   // the static and dynamic surfaces advertise identically. The adapter wraps the
   // portable pipeline for its target (workers() → withAssets).
   // (catalogs: the same publication rule as the pipeline's catalogOrigin — a
   // basePath site publishes no /.well-known catalog, so it links none.)
   const linkHeader = buildLinkHeader(frozen.agent, { catalogs: !frozen.document.basePath });
-  const adapterEntry = adapter.entry({ linkHeader });
+  const siteOrigin = frozen.document.site.url?.replace(/\/+$/, "") ?? frozen.document.deployOrigin ?? null;
+  const adapterEntry = adapter.entry({
+    linkHeader,
+    twinRobots: frozen.agent.twinRobots,
+    siteOrigin,
+    basePath: frozen.document.basePath || undefined,
+    excludeTwins,
+  });
 
   // Resources (when declared) are bound from the worker's env (env.DB → D1) by
   // an env-aware provider. We bake a pure FLAGS descriptor — never importing the
@@ -543,24 +572,9 @@ ${doClass}`;
   // stray public/_june/* can never overwrite the real client bundle / CSS (it is
   // skipped outright). Passthrough only — no hashing/optimization. `publicFiles`
   // is the relative-path list adapters need to place these on their static tier.
-  const publicDir = join(appRoot, "public");
   const publicFiles: string[] = [];
-  // Only a REAL directory: a symlinked public/ (e.g. `public -> ..`) would copy
-  // files from OUTSIDE the app root into the deploy output. collectFiles already
-  // drops symlinked entries UNDER public/ (Dirent.isFile()/isDirectory()); this
-  // guards the root itself. lstatSync doesn't follow the symlink, so a symlinked
-  // public/ has isDirectory() === false.
-  let publicIsDir = false;
-  try {
-    publicIsDir = lstatSync(publicDir).isDirectory();
-  } catch {
-    /* no public/ */
-  }
-  if (existsSync(publicDir) && !publicIsDir) {
-    console.warn(`[june] public/ is not a real directory (symlink?) — skipped`);
-  }
   if (publicIsDir) {
-    for (const rel of await collectFiles(publicDir)) {
+    for (const rel of rawPublicFiles) {
       if (rel.split("/")[0] === RESERVED_PREFIX) {
         console.warn(`[june] public/${rel} ignored — ${RESERVED_PREFIX}/ is reserved for framework assets`);
         continue;

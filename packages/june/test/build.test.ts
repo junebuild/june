@@ -3,7 +3,7 @@
 // parity test verified. Runs the real Rolldown build once (≈1.5s).
 
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,6 +129,36 @@ describe("juneBuild()", () => {
     const res = await mod.default.fetch(new Request("https://june.test/"));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("Hello from June");
+  });
+
+  test("generated worker entry wires siteOrigin, twinRobots, basePath, and public excludeTwins", async () => {
+    const pkgDir = fileURLToPath(new URL("..", import.meta.url));
+    const appDir = await mkdtemp(join(pkgDir, ".tmp-build-twins-"));
+    try {
+      await mkdir(join(appDir, "app"), { recursive: true });
+      await mkdir(join(appDir, "public", "data"), { recursive: true });
+      await writeFile(
+        join(appDir, "app", "page.tsx"),
+        `export default function Home() { return <main>Hi</main>; }\n`,
+      );
+      await writeFile(join(appDir, "public", "data", "sample.json"), '{"ok":true}\n');
+      await writeFile(
+        join(appDir, "june.config.js"),
+        `export default {
+          site: { name: "Twins", url: "https://twins.example/" },
+          basePath: "/sub",
+          agent: { twinRobots: false },
+        };\n`,
+      );
+      await juneBuild(appDir);
+      const entry = await readFile(join(appDir, ".june", "worker-entry.tsx"), "utf8");
+      expect(entry).toContain('siteOrigin: "https://twins.example"');
+      expect(entry).toContain("twinRobots: false");
+      expect(entry).toContain('basePath: "/sub"');
+      expect(entry).toContain('excludeTwins: ["/data/sample.json"]');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
   });
 });
 

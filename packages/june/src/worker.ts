@@ -12,8 +12,8 @@
 import type React from "react";
 
 import type { BrandedRoute } from "@junejs/core/route";
-import type { AgentConfig } from "@junejs/core/config";
-import type { DocumentConfig } from "@junejs/core/document";
+import { DEFAULT_TWIN_ROBOTS, type AgentConfig } from "@junejs/core/config";
+import { canonicalLinkHeader, PRERENDER_ORIGIN, type DocumentConfig } from "@junejs/core/document";
 import type { I18nConfig } from "@junejs/core/i18n";
 import type { Resources } from "@junejs/core/resources";
 
@@ -303,10 +303,37 @@ function varyAccept(headers: Headers): void {
   }
 }
 
+function appendLinkHeader(headers: Headers, value: string): void {
+  const existing = headers.get("link");
+  headers.set("link", existing ? `${existing}, ${value}` : value);
+}
+
+// Canonical HTML URL for a `.md` / `.json` twin served from ASSETS: strip the
+// projection extension, fold `/index` to `/`, and resolve against the site
+// origin (never the placeholder prerender origin).
+function twinCanonicalUrl(
+  url: URL,
+  opts: { siteOrigin?: string | null; basePath?: string },
+): string | undefined {
+  const stripped = url.pathname.replace(/\.(?:md|json)$/i, "");
+  const cleanPath = stripped === "/index" ? "/" : stripped || "/";
+  const origin = opts.siteOrigin || (url.origin !== PRERENDER_ORIGIN ? url.origin : null);
+  if (!origin) return undefined;
+  return `${origin}${opts.basePath ?? ""}${cleanPath}`;
+}
+
 export function withAssets(
   pipeline: FetchPipeline,
-  opts: { link?: string | null } = {},
+  opts: {
+    link?: string | null;
+    twinRobots?: string | false;
+    siteOrigin?: string | null;
+    basePath?: string;
+    excludeTwins?: string[];
+  } = {},
 ): { fetch(request: Request, env?: AssetEnv, ctx?: WorkerExecutionContext): Promise<Response> } {
+  const twinRobots = opts.twinRobots === undefined ? DEFAULT_TWIN_ROBOTS : opts.twinRobots;
+  const excludeTwins = opts.excludeTwins?.length ? new Set(opts.excludeTwins) : null;
   return {
     async fetch(request, env, ctx) {
       const assets = env?.ASSETS;
@@ -332,7 +359,13 @@ export function withAssets(
           if (a.ok) {
             const headers = new Headers(a.headers);
             if (opts.link) headers.set("link", opts.link);
+            const canonical = twinCanonicalUrl(url, opts);
+            if (canonical) appendLinkHeader(headers, canonicalLinkHeader(canonical));
+            if (twinRobots !== false && twinRobots) headers.set("x-robots-tag", twinRobots);
             varyAccept(headers);
+            // Edge caches on Cloudflare Free/Pro ignore Vary: Accept; guard the clean
+            // HTML URL so a negotiated projection is never cached under it.
+            headers.set("cache-control", "private, no-store");
             if (target === "json") return new Response(a.body, { status: 200, headers });
             const body = await a.text();
             headers.set("content-type", "text/markdown; charset=utf-8");
@@ -366,9 +399,19 @@ export function withAssets(
           // (step 1) — the same URL, so caches must key on Accept or they hand an
           // agent the HTML (or a browser the Markdown).
           const negotiated = isPagePath && ct.includes("text/html");
-          if (addLink || immutable || negotiated) {
+          const isTwinAsset =
+            (url.pathname.endsWith(".md") || url.pathname.endsWith(".json")) &&
+            !url.pathname.startsWith("/.well-known/") &&
+            url.pathname !== "/openapi.json" &&
+            !excludeTwins?.has(url.pathname);
+          if (addLink || immutable || negotiated || isTwinAsset) {
             const headers = new Headers(a.headers);
             if (addLink) headers.set("link", opts.link!);
+            if (isTwinAsset) {
+              if (twinRobots !== false && twinRobots) headers.set("x-robots-tag", twinRobots);
+              const canonical = twinCanonicalUrl(url, opts);
+              if (canonical) appendLinkHeader(headers, canonicalLinkHeader(canonical));
+            }
             if (immutable) headers.set("cache-control", "public, max-age=31536000, immutable");
             if (negotiated) varyAccept(headers);
             return new Response(a.body, { status: a.status, headers });

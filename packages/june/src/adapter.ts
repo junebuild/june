@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { cp, copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import type { JuneConfig } from "@junejs/core/config";
+import { DEFAULT_TWIN_ROBOTS, type JuneConfig } from "@junejs/core/config";
 import { stripJsonc } from "./tsconfig-jsx";
 
 export type AdapterCapabilities = {
@@ -84,7 +84,13 @@ export interface JuneAdapter {
   // a cryptic prerender/runtime error. Optional; default is "accept everything".
   validate?(ctx: { plan: ResourcePlan; config: JuneConfig }): void;
   // Wrap the portable pipeline into the platform's entry source.
-  entry(opts: { linkHeader: string | null }): AdapterEntry;
+  entry(opts: {
+    linkHeader: string | null;
+    twinRobots?: string | false;
+    siteOrigin?: string | null;
+    basePath?: string;
+    excludeTwins?: string[];
+  }): AdapterEntry;
   // Write the deploy structure (config files, asset placement, server entry).
   emit(ctx: AdapterEmitContext): Promise<void>;
 }
@@ -186,11 +192,20 @@ export function workers(opts?: { name?: string; domain?: string }): JuneAdapter 
     // it external here so user apps never need `build: { external: ["workers-og"] }`.
     buildExternal: ["workers-og"],
 
-    entry({ linkHeader }) {
+    entry({ linkHeader, twinRobots, siteOrigin, basePath, excludeTwins }) {
+      const extra = [
+        twinRobots !== undefined && twinRobots !== DEFAULT_TWIN_ROBOTS
+          ? `twinRobots: ${JSON.stringify(twinRobots)}`
+          : null,
+        siteOrigin ? `siteOrigin: ${JSON.stringify(siteOrigin)}` : null,
+        basePath ? `basePath: ${JSON.stringify(basePath)}` : null,
+        excludeTwins?.length ? `excludeTwins: ${JSON.stringify(excludeTwins)}` : null,
+      ].filter(Boolean);
+      const args = [`link: ${JSON.stringify(linkHeader)}`, ...extra].join(", ");
       return {
         imports: [`import { withAssets } from "@junejs/server/worker";`],
         wrap: (pipelineVar) =>
-          `export default withAssets(${pipelineVar}, { link: ${JSON.stringify(linkHeader)} });`,
+          `export default withAssets(${pipelineVar}, { ${args} });`,
       };
     },
 
