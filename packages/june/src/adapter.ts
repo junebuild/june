@@ -90,6 +90,7 @@ export interface JuneAdapter {
     siteOrigin?: string | null;
     basePath?: string;
     excludeTwins?: string[];
+    twinCanonicals?: Record<string, string | null>;
   }): AdapterEntry;
   // Write the deploy structure (config files, asset placement, server entry).
   emit(ctx: AdapterEmitContext): Promise<void>;
@@ -192,7 +193,7 @@ export function workers(opts?: { name?: string; domain?: string }): JuneAdapter 
     // it external here so user apps never need `build: { external: ["workers-og"] }`.
     buildExternal: ["workers-og"],
 
-    entry({ linkHeader, twinRobots, siteOrigin, basePath, excludeTwins }) {
+    entry({ linkHeader, twinRobots, siteOrigin, basePath, excludeTwins, twinCanonicals }) {
       const extra = [
         twinRobots !== undefined && twinRobots !== DEFAULT_TWIN_ROBOTS
           ? `twinRobots: ${JSON.stringify(twinRobots)}`
@@ -200,6 +201,9 @@ export function workers(opts?: { name?: string; domain?: string }): JuneAdapter 
         siteOrigin ? `siteOrigin: ${JSON.stringify(siteOrigin)}` : null,
         basePath ? `basePath: ${JSON.stringify(basePath)}` : null,
         excludeTwins?.length ? `excludeTwins: ${JSON.stringify(excludeTwins)}` : null,
+        twinCanonicals && Object.keys(twinCanonicals).length
+          ? `twinCanonicals: ${JSON.stringify(twinCanonicals)}`
+          : null,
       ].filter(Boolean);
       const args = [`link: ${JSON.stringify(linkHeader)}`, ...extra].join(", ");
       return {

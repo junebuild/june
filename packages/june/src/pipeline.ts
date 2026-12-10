@@ -176,6 +176,10 @@ export type PipelineConfig = {
   // responses route() can't express yet (binary, custom content types) —
   // e.g. an og:image PNG route.
   extra?: ExtraHandler;
+  // Build-time prerender hook: records non-default twin canonical overrides
+  // (`metadata.canonical`, or `null` for `noindex`) keyed by twin pathname so
+  // `withAssets` mirrors the pipeline's canonical headers on static assets.
+  onTwinCanonical?: (pathname: string, canonical: string | null) => void;
 };
 
 // app/_middleware.* default export. Runs after the agent surface, before route
@@ -738,6 +742,10 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     // of the cache key.
     res.headers.set("vary", "accept");
     if (target === "md" || target === "json") {
+      if (cfg.onTwinCanonical) {
+        if (meta?.canonical) cfg.onTwinCanonical(ctx.url.pathname, meta.canonical);
+        else if (meta?.robots?.includes("noindex")) cfg.onTwinCanonical(ctx.url.pathname, null);
+      }
       if (agent.twinRobots !== false && agent.twinRobots) {
         res.headers.set("x-robots-tag", agent.twinRobots);
       }

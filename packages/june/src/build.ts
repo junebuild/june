@@ -72,6 +72,16 @@ function importPath(fromDir: string, file: string): string {
   return p.startsWith(".") ? p : `./${p}`;
 }
 
+// Encode a public/ relative path into its URL.pathname form, treating
+// literal `%`, `?`, and `#` in filenames as data so `withAssets` exclusions match
+// `new URL(req.url).pathname` on spaces, Unicode, and punctuation alike.
+export function encodePublicPath(rel: string): string {
+  return new URL(
+    "/" + rel.replace(/%/g, "%25").replace(/\?/g, "%3F").replace(/#/g, "%23"),
+    "https://june.invalid",
+  ).pathname;
+}
+
 // Recursively list every file under `dir` as a forward-slash relative path. Used
 // to enumerate public/ for the verbatim asset copy (dot-files included — a
 // `.well-known/` under public/ is a legitimate thing to ship).
@@ -337,7 +347,165 @@ export async function juneBuild(
   // Verbatim public/ .md/.json files are static data, not page twins.
   const excludeTwins = rawPublicFiles
     .filter((rel) => rel.split("/")[0] !== RESERVED_PREFIX && (rel.endsWith(".md") || rel.endsWith(".json")))
-    .map((rel) => `/${rel}`);
+    .map(encodePublicPath);
+
+  // ---- prerender & static assets (before worker-entry codegen) ------------
+  // Run prerender before emitting the entry so per-route twin canonical overrides
+  // (`metadata.canonical`, `noindex`) observed by the pipeline feed `withAssets`.
+  const prerendered: string[] = [];
+  const twinCanonicals: Record<string, string | null> = {};
+  await registerCssModules(cssModuleMaps);
+  const manifest = await buildManifest(appRoot);
+  if (cssAsset) manifest.document.styles = `/${cssAsset}`; // prerendered HTML links the hashed sheet
+  if (clientAsset) manifest.document.clientScript = `/${clientAsset}`;
+  if (moduleCssAsset) manifest.document.moduleStyles = `/${moduleCssAsset}`;
+  const isStatic = adapter.capabilities.runtime === "static";
+  if (isStatic) manifest.agent = { ...manifest.agent, mcp: false, api: false, webmcp: false };
+  const worker = createWorker(manifest, {
+    staticBuild: isStatic,
+    onTwinCanonical: (pathname, canonical) => {
+      twinCanonicals[pathname] = canonical;
+    },
+  });
+  let hasAssets = false;
+
+  const publicFiles: string[] = [];
+  if (publicIsDir) {
+    for (const rel of rawPublicFiles) {
+      if (rel.split("/")[0] === RESERVED_PREFIX) {
+        console.warn(`[june] public/${rel} ignored — ${RESERVED_PREFIX}/ is reserved for framework assets`);
+        continue;
+      }
+      const dest = join(assetsDir, rel);
+      await mkdir(dirname(dest), { recursive: true });
+      await copyFile(join(publicDir, ...rel.split("/")), dest);
+      publicFiles.push(rel);
+    }
+    if (publicFiles.length) hasAssets = true;
+  }
+
+  const site = frozen.document.site;
+  if (resolveIcons(site, publicFileCheck(publicDir)).generate) {
+    const icons = await renderIcons({
+      site,
+      fetchFont: googleFontFetcher(join(appRoot, "node_modules", ".cache", "june", "fonts")),
+      warn: (msg) => console.warn(msg),
+    });
+    await mkdir(assetsDir, { recursive: true });
+    for (const file of GENERATED_ICONS) {
+      await writeFile(join(assetsDir, file), icons[file]);
+      publicFiles.push(file);
+    }
+    hasAssets = true;
+  }
+
+  const i18n = frozen.i18n;
+
+  const prerenderOne = async (reqPath: string, def: BrandedRoute): Promise<void> => {
+    const stem = reqPath === "/" ? "index" : reqPath.slice(1);
+    const htmlFile = isStatic ? (reqPath === "/" ? "index.html" : `${stem}/index.html`) : `${stem}.html`;
+    const isHome = reqPath === "/" ||
+      (i18n != null && Object.keys(i18n.locales).some((l) => localeHref(i18n, "/", l) === reqPath));
+    const mdReq = reqPath === "/" ? "/index.md" : isHome ? `${reqPath}/index.md` : `${reqPath}.md`;
+    const jsonReq = reqPath === "/" ? "/index.json" : isHome ? `${reqPath}/index.json` : `${reqPath}.json`;
+    const mdFile = reqPath === "/" ? "index.md" : isHome ? `${stem}/index.md` : `${stem}.md`;
+    const jsonFile = reqPath === "/" ? "index.json" : isHome ? `${stem}/index.json` : `${stem}.json`;
+    const targets: Array<[string, string]> = [[reqPath, htmlFile]];
+    if (def.md !== false) targets.push([mdReq, mdFile]);
+    if (typeof def.json === "function") targets.push([jsonReq, jsonFile]);
+    for (const [rp, file] of targets) {
+      const res = await worker.fetch(new Request(`${PRERENDER_ORIGIN}${rp}`));
+      if (!res.ok) throw new Error(`prerender ${rp} → ${res.status}`);
+      const dest = join(assetsDir, file);
+      await mkdir(dirname(dest), { recursive: true });
+      await writeFile(dest, Buffer.from(await res.arrayBuffer()));
+    }
+    prerendered.push(reqPath);
+    hasAssets = true;
+  };
+
+  if (isStatic && i18n) {
+    const onDomain = Object.keys(i18n.locales).filter((l) => i18n.locales[l]!.domain);
+    if (onDomain.length) {
+      throw new Error(
+        `[june build] the static() target serves one host, so i18n locales with their own domain are not supported (${onDomain.join(", ")}). Give them a path prefix instead, e.g. { path: "/${onDomain[0]}" }.`,
+      );
+    }
+  }
+  const localeVariants = (path: string): string[] =>
+    isStatic && i18n
+      ? [...new Set(Object.keys(i18n.locales).map((l) => localeHref(i18n, path, l)))]
+      : [path];
+
+  for (const r of routes.filter((x) => !x.dynamic)) {
+    const def = manifest.routes[r.path];
+    if (!def) continue;
+    if (!isStatic && !def.prerender) continue;
+    for (const p of localeVariants(r.path)) await prerenderOne(p, def);
+  }
+
+  if (isStatic) {
+    for (const dyn of manifest.dynamicRoutes ?? []) {
+      const sp = dyn.def.staticPaths;
+      if (!sp) continue;
+      const paths = typeof sp === "function" ? await sp() : sp;
+      dyn.def.staticPaths = paths;
+      for (const p of paths) await prerenderOne(p, dyn.def);
+    }
+    const extra: Array<[string, string]> = [
+      ["/favicon.svg", "favicon.svg"],
+      ["/manifest.webmanifest", "manifest.webmanifest"],
+      ["/llms.txt", "llms.txt"],
+      ["/sitemap.xml", "sitemap.xml"],
+    ];
+    if (manifest.agent.discovery && !manifest.document.site.url && !manifest.document.deployOrigin) {
+      console.warn(
+        "[june build] no sitemap.xml: set site.url (or deploy.domain) in june.config.ts so its URLs are absolute.",
+      );
+    }
+    const doc = manifest.document;
+    if (manifest.agent.discovery && !doc.basePath && (doc.site.url || doc.deployOrigin)) {
+      extra.push(
+        ["/.well-known/ai-catalog.json", ".well-known/ai-catalog.json"],
+        ["/.well-known/ard.json", ".well-known/ard.json"],
+        ["/.well-known/agent-skills/index.json", ".well-known/agent-skills/index.json"],
+      );
+    }
+    for (let i = 0; i < extra.length; i++) {
+      const [reqPath, file] = extra[i]!;
+      const res = await worker.fetch(new Request(`${PRERENDER_ORIGIN}${reqPath}`));
+      if (!res.ok) continue;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      await mkdir(dirname(join(assetsDir, file)), { recursive: true });
+      await writeFile(join(assetsDir, file), bytes);
+      hasAssets = true;
+      if (file.endsWith("agent-skills/index.json")) {
+        const index = JSON.parse(bytes.toString("utf8")) as { skills?: Array<{ url?: string }> };
+        for (const s of index.skills ?? []) {
+          if (!s.url) continue;
+          const p = new URL(s.url, PRERENDER_ORIGIN).pathname;
+          extra.push([p, p.slice(1)]);
+        }
+      }
+    }
+    const nf = await worker.fetch(new Request(`${PRERENDER_ORIGIN}/__june_not_found__`));
+    await writeFile(join(assetsDir, "404.html"), Buffer.from(await nf.arrayBuffer()));
+    hasAssets = true;
+  }
+
+  if (clientAsset) hasAssets = true;
+  if (cssOut !== null && cssAsset) {
+    const dest = join(assetsDir, cssAsset);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, cssOut);
+    hasAssets = true;
+  }
+  if (moduleCss !== null && moduleCssAsset) {
+    const dest = join(assetsDir, moduleCssAsset);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, moduleCss);
+    hasAssets = true;
+  }
 
   // The Link header is frozen here from the same builder the pipeline uses, so
   // the static and dynamic surfaces advertise identically. The adapter wraps the
@@ -352,6 +520,7 @@ export async function juneBuild(
     siteOrigin,
     basePath: frozen.document.basePath || undefined,
     excludeTwins,
+    twinCanonicals,
   });
 
   // Resources (when declared) are bound from the worker's env (env.DB → D1) by
@@ -543,222 +712,6 @@ ${doClass}`;
     outDir,
     result.output.find((o) => o.type === "chunk" && o.isEntry)?.fileName ?? "worker.js",
   );
-
-  // ---- prerender: opted-in static routes render THROUGH the worker ---------
-  // Same render path as the bundle (createWorker over the frozen manifest), so
-  // what ships is what the parity test verified.
-  const prerendered: string[] = [];
-  // Prerender imports route modules in-process, so the runtime CSS-Modules
-  // interceptor must be active for any route that imports a .module.css.
-  await registerCssModules(cssModuleMaps);
-  const manifest = await buildManifest(appRoot);
-  if (cssAsset) manifest.document.styles = `/${cssAsset}`; // prerendered HTML links the hashed sheet
-  if (clientAsset) manifest.document.clientScript = `/${clientAsset}`;
-  if (moduleCssAsset) manifest.document.moduleStyles = `/${moduleCssAsset}`;
-  // A static site has no server: /mcp (and the WebMCP tools that proxy to it)
-  // and the HTTP API (POST /api/<id>, /openapi.json) do not exist there. Render
-  // with both projected out, so the published files advertise only what is
-  // deployed: llms.txt drops its MCP and HTTP API sections, the catalogs and the
-  // generated skill list neither, pages register no WebMCP tools.
-  const isStatic = adapter.capabilities.runtime === "static";
-  if (isStatic) manifest.agent = { ...manifest.agent, mcp: false, api: false, webmcp: false };
-  // The static() target prerenders its sitemap too; that build is where the
-  // route contract lets `staticPaths` run, so its sitemap lists those pages.
-  const worker = createWorker(manifest, { staticBuild: isStatic });
-  let hasAssets = false;
-
-  // ---- public/ → assets/ : verbatim static files (favicon, images, fonts) ----
-  // Copied here, BEFORE the framework's hashed assets are written below, so a
-  // stray public/_june/* can never overwrite the real client bundle / CSS (it is
-  // skipped outright). Passthrough only — no hashing/optimization. `publicFiles`
-  // is the relative-path list adapters need to place these on their static tier.
-  const publicFiles: string[] = [];
-  if (publicIsDir) {
-    for (const rel of rawPublicFiles) {
-      if (rel.split("/")[0] === RESERVED_PREFIX) {
-        console.warn(`[june] public/${rel} ignored — ${RESERVED_PREFIX}/ is reserved for framework assets`);
-        continue;
-      }
-      const dest = join(assetsDir, rel);
-      await mkdir(dirname(dest), { recursive: true });
-      await copyFile(join(publicDir, ...rel.split("/")), dest);
-      publicFiles.push(rel);
-    }
-    if (publicFiles.length) hasAssets = true;
-  }
-
-  // ---- default PNG icons: apple-touch-icon.png, icon.png, favicon.ico -----
-  // Only when the app brings no icon of its own (the frozen document already
-  // links them — same resolveIcons call). Listed with publicFiles so adapters
-  // with a separate static tier (vercel) place them like any public/ file.
-  const site = frozen.document.site;
-  if (resolveIcons(site, publicFileCheck(publicDir)).generate) {
-    const icons = await renderIcons({
-      site,
-      fetchFont: googleFontFetcher(join(appRoot, "node_modules", ".cache", "june", "fonts")),
-      warn: (msg) => console.warn(msg),
-    });
-    await mkdir(assetsDir, { recursive: true }); // an app with no public/ has none yet
-    for (const file of GENERATED_ICONS) {
-      await writeFile(join(assetsDir, file), icons[file]);
-      publicFiles.push(file);
-    }
-    hasAssets = true;
-  }
-
-  // static() target: prerender EVERY route (not just opted-in ones) + enumerate
-  // dynamic routes via their staticPaths, and write <stem>/index.html so clean URLs
-  // resolve on a dumb file host with no rewrite server. Other targets keep the
-  // opt-in `prerender: true` behavior and the flat <stem>.html naming (byte-identical).
-  const i18n = frozen.i18n;
-
-  // Render ONE route pathname through the worker → HTML (+ .md/.json projections).
-  const prerenderOne = async (reqPath: string, def: BrandedRoute): Promise<void> => {
-    const stem = reqPath === "/" ? "index" : reqPath.slice(1);
-    // static → <stem>/index.html (dir-style, clean subpath URL); else flat <stem>.html.
-    const htmlFile = isStatic ? (reqPath === "/" ? "index.html" : `${stem}/index.html`) : `${stem}.html`;
-    // The homepage's projection requests are `/index.md` / `/index.json` (negotiate
-    // treats `/index` as the alias for `/`); these become the `index.md` /
-    // `index.json` assets the worker serves at the same intuitive paths. A LOCALE
-    // home ("/zh-cn") needs the same treatment: "/zh-cn.md" has no "/" boundary, so
-    // the locale matcher can't strip the prefix and it routes as a phantom slug —
-    // request "/zh-cn/index.md" (prefix strips to "/index.md") and emit
-    // "zh-cn/index.md", mirroring the root home exactly.
-    const isHome = reqPath === "/" ||
-      (i18n != null && Object.keys(i18n.locales).some((l) => localeHref(i18n, "/", l) === reqPath));
-    const mdReq = reqPath === "/" ? "/index.md" : isHome ? `${reqPath}/index.md` : `${reqPath}.md`;
-    const jsonReq = reqPath === "/" ? "/index.json" : isHome ? `${reqPath}/index.json` : `${reqPath}.json`;
-    const mdFile = reqPath === "/" ? "index.md" : isHome ? `${stem}/index.md` : `${stem}.md`;
-    const jsonFile = reqPath === "/" ? "index.json" : isHome ? `${stem}/index.json` : `${stem}.json`;
-    const targets: Array<[string, string]> = [[reqPath, htmlFile]];
-    if (def.md !== false) targets.push([mdReq, mdFile]); // .md/.json stay flat (exact-path negotiation)
-    if (typeof def.json === "function") targets.push([jsonReq, jsonFile]);
-    for (const [rp, file] of targets) {
-      const res = await worker.fetch(new Request(`${PRERENDER_ORIGIN}${rp}`));
-      if (!res.ok) throw new Error(`prerender ${rp} → ${res.status}`);
-      const dest = join(assetsDir, file);
-      await mkdir(dirname(dest), { recursive: true });
-      await writeFile(dest, Buffer.from(await res.arrayBuffer()));
-    }
-    prerendered.push(reqPath);
-    hasAssets = true;
-  };
-
-  // Locale variants a static route is emitted at: no i18n → [path]; with i18n → one
-  // per locale (defaultLocale keeps the bare path, others get their localeHref prefix).
-  // A static build is ONE file tree on ONE host: a locale on its own domain has no
-  // path in it (and a basePath can't apply there), so say so instead of failing
-  // later with a prerender 404.
-  if (isStatic && i18n) {
-    const onDomain = Object.keys(i18n.locales).filter((l) => i18n.locales[l]!.domain);
-    if (onDomain.length) {
-      throw new Error(
-        `[june build] the static() target serves one host, so i18n locales with their own domain are not supported (${onDomain.join(", ")}). Give them a path prefix instead, e.g. { path: "/${onDomain[0]}" }.`,
-      );
-    }
-  }
-  const localeVariants = (path: string): string[] =>
-    isStatic && i18n
-      ? [...new Set(Object.keys(i18n.locales).map((l) => localeHref(i18n, path, l)))]
-      : [path];
-
-  for (const r of routes.filter((x) => !x.dynamic)) {
-    const def = manifest.routes[r.path];
-    if (!def) continue;
-    if (!isStatic && !def.prerender) continue; // other targets: opt-in only (unchanged)
-    for (const p of localeVariants(r.path)) await prerenderOne(p, def);
-  }
-
-  if (isStatic) {
-    // Dynamic routes freeze to files only when they enumerate their pages: a
-    // `staticPaths` export lists concrete pathnames (locale prefixes already applied
-    // by the producer — Kura hands over every locale × slug for the docs catch-all).
-    for (const dyn of manifest.dynamicRoutes ?? []) {
-      const sp = dyn.def.staticPaths;
-      if (!sp) continue;
-      const paths = typeof sp === "function" ? await sp() : sp;
-      // Resolve a producer ONCE: the prerendered sitemap below reads this same
-      // def, so it lists exactly the set prerendered here without a second call.
-      dyn.def.staticPaths = paths;
-      for (const p of paths) await prerenderOne(p, dyn.def);
-    }
-    // Framework surfaces the worker would otherwise generate on the fly. Guarded on
-    // res.ok so a disabled agent (no llms.txt/sitemap) or a custom favicon simply
-    // skips its file rather than failing the build.
-    const extra: Array<[string, string]> = [
-      ["/favicon.svg", "favicon.svg"],
-      ["/manifest.webmanifest", "manifest.webmanifest"],
-      ["/llms.txt", "llms.txt"],
-      ["/sitemap.xml", "sitemap.xml"],
-    ];
-    // A sitemap needs absolute URLs, and the prerender host is a placeholder: with
-    // no public origin configured the pipeline answers 404 for it (and the loop
-    // below skips it), so say why rather than silently ship no sitemap.
-    if (manifest.agent.discovery && !manifest.document.site.url && !manifest.document.deployOrigin) {
-      console.warn(
-        "[june build] no sitemap.xml: set site.url (or deploy.domain) in june.config.ts so its URLs are absolute.",
-      );
-    }
-    // The agent catalogs (ARD, Agent Skills) — JSON/Markdown files a static host
-    // can serve as-is — only when this site publishes them: agent discovery on, a
-    // root deploy (a basePath site doesn't own /.well-known), and a known public
-    // origin (the files name absolute URLs). Same rule as the pipeline's
-    // catalogOrigin, stated here too so an app catch-all route can never answer
-    // these paths into the build. The generated skill's path carries its name, so
-    // it is read back from the index.
-    const doc = manifest.document;
-    if (manifest.agent.discovery && !doc.basePath && (doc.site.url || doc.deployOrigin)) {
-      extra.push(
-        ["/.well-known/ai-catalog.json", ".well-known/ai-catalog.json"],
-        ["/.well-known/ard.json", ".well-known/ard.json"],
-        ["/.well-known/agent-skills/index.json", ".well-known/agent-skills/index.json"],
-      );
-    }
-    for (let i = 0; i < extra.length; i++) {
-      const [reqPath, file] = extra[i]!;
-      const res = await worker.fetch(new Request(`${PRERENDER_ORIGIN}${reqPath}`));
-      if (!res.ok) continue;
-      const bytes = Buffer.from(await res.arrayBuffer());
-      await mkdir(dirname(join(assetsDir, file)), { recursive: true });
-      await writeFile(join(assetsDir, file), bytes);
-      hasAssets = true;
-      if (file.endsWith("agent-skills/index.json")) {
-        const index = JSON.parse(bytes.toString("utf8")) as { skills?: Array<{ url?: string }> };
-        for (const s of index.skills ?? []) {
-          if (!s.url) continue;
-          const p = new URL(s.url, PRERENDER_ORIGIN).pathname;
-          extra.push([p, p.slice(1)]);
-        }
-      }
-    }
-    // 404.html — GitHub Pages serves it for any unmatched URL. A deliberately-missing
-    // path renders June's not-found HTML (body is written regardless of the 404 status).
-    const nf = await worker.fetch(new Request(`${PRERENDER_ORIGIN}/__june_not_found__`));
-    await writeFile(join(assetsDir, "404.html"), Buffer.from(await nf.arrayBuffer()));
-    hasAssets = true;
-  }
-
-  // ---- client islands bundle: built + content-hashed earlier (assets/_june/
-  //      client.<hash>.js, frozen into the document). No entry → page ships zero JS.
-  if (clientAsset) hasAssets = true;
-
-  // ---- global stylesheet: app/global.css → assets/global.css ---------------
-  // Served at /global.css; the frozen document already <link>s it. Compiled
-  // (Tailwind) or passed through (plain CSS). No file → no asset.
-  if (cssOut !== null && cssAsset) {
-    const dest = join(assetsDir, cssAsset);
-    await mkdir(dirname(dest), { recursive: true }); // cssAsset includes the _june/ subdir
-    await writeFile(dest, cssOut);
-    hasAssets = true;
-  }
-
-  // ---- collected CSS Modules: app/**/*.module.css → assets/_june/modules.<hash>.css
-  if (moduleCss !== null && moduleCssAsset) {
-    const dest = join(assetsDir, moduleCssAsset);
-    await mkdir(dirname(dest), { recursive: true });
-    await writeFile(dest, moduleCss);
-    hasAssets = true;
-  }
 
   // ---- deploy structure (adapter-owned: wrangler.jsonc for workers) --------
   const pkgPath = join(appRoot, "package.json");

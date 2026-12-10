@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { juneBuild, workerName, type BuildResult } from "../src/build";
+import { encodePublicPath, juneBuild, workerName, type BuildResult } from "../src/build";
 import { juneDeploy } from "../src/deploy";
 
 describe("workerName (wrangler-valid name from a package/dir name)", () => {
@@ -131,17 +131,39 @@ describe("juneBuild()", () => {
     expect(await res.text()).toContain("Hello from June");
   });
 
-  test("generated worker entry wires siteOrigin, twinRobots, basePath, and public excludeTwins", async () => {
+  test("encodePublicPath encodes spaces, Unicode, literal %, ?, and # to match URL.pathname", () => {
+    expect(encodePublicPath("data/my sample.json")).toBe("/data/my%20sample.json");
+    expect(encodePublicPath("notes/中文.md")).toBe("/notes/%E4%B8%AD%E6%96%87.md");
+    expect(encodePublicPath("reports/50%.json")).toBe("/reports/50%25.json");
+    expect(encodePublicPath("reports/100%20.json")).toBe("/reports/100%2520.json");
+    expect(encodePublicPath("q?a#b.json")).toBe("/q%3Fa%23b.json");
+  });
+
+  test("generated worker entry wires siteOrigin, twinRobots, basePath, encoded excludeTwins, and twinCanonicals", async () => {
     const pkgDir = fileURLToPath(new URL("..", import.meta.url));
     const appDir = await mkdtemp(join(pkgDir, ".tmp-build-twins-"));
     try {
-      await mkdir(join(appDir, "app"), { recursive: true });
+      await mkdir(join(appDir, "app", "alias"), { recursive: true });
+      await mkdir(join(appDir, "app", "secret"), { recursive: true });
       await mkdir(join(appDir, "public", "data"), { recursive: true });
       await writeFile(
         join(appDir, "app", "page.tsx"),
         `export default function Home() { return <main>Hi</main>; }\n`,
       );
-      await writeFile(join(appDir, "public", "data", "sample.json"), '{"ok":true}\n');
+      await writeFile(
+        join(appDir, "app", "alias", "page.tsx"),
+        `export const prerender = true;
+        export const metadata = { title: "Alias", canonical: "/preferred" };
+        export default function Alias() { return <main>Alias</main>; }\n`,
+      );
+      await writeFile(
+        join(appDir, "app", "secret", "page.tsx"),
+        `export const prerender = true;
+        export const metadata = { title: "Secret", robots: "noindex" };
+        export default function Secret() { return <main>Secret</main>; }\n`,
+      );
+      await writeFile(join(appDir, "public", "data", "my sample.json"), '{"ok":true}\n');
+      await writeFile(join(appDir, "public", "data", "50%.md"), "# 50%\n");
       await writeFile(
         join(appDir, "june.config.js"),
         `export default {
@@ -155,7 +177,10 @@ describe("juneBuild()", () => {
       expect(entry).toContain('siteOrigin: "https://twins.example"');
       expect(entry).toContain("twinRobots: false");
       expect(entry).toContain('basePath: "/sub"');
-      expect(entry).toContain('excludeTwins: ["/data/sample.json"]');
+      expect(entry).toContain('"/data/my%20sample.json"');
+      expect(entry).toContain('"/data/50%25.md"');
+      expect(entry).toContain('"/alias.md":"/preferred"');
+      expect(entry).toContain('"/secret.md":null');
     } finally {
       await rm(appDir, { recursive: true, force: true });
     }

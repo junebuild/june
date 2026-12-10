@@ -128,7 +128,10 @@ function compilePattern(pattern: string): { regex: RegExp; names: string[] } {
 // (see PipelineConfig.staticBuild) — never by a deployed entry.
 export function createWorker(
   manifest: WorkerManifest,
-  opts: { staticBuild?: boolean } = {},
+  opts: {
+    staticBuild?: boolean;
+    onTwinCanonical?: (pathname: string, canonical: string | null) => void;
+  } = {},
 ): { fetch(request: Request, env?: unknown, ctx?: WorkerExecutionContext): Promise<Response> } {
   // Pages and resource routes in ONE table, ordered the way `june dev` resolves
   // (#312): app/ before .june/routes/, then segment shape (static > [param] >
@@ -246,6 +249,7 @@ export function createWorker(
     htmlCacheControl: manifest.htmlCacheControl,
     notFoundComponent: manifest.notFound,
     extra: manifest.extra,
+    onTwinCanonical: opts.onTwinCanonical,
     resources: provider ? () => provider(currentEnv) : undefined,
     services: servicesProvider ? () => (servicesCache ??= { v: servicesProvider(currentEnv) }).v : undefined,
     resolve: async (pathname): Promise<Resolved | ResolvedResource | null> => {
@@ -308,16 +312,37 @@ function appendLinkHeader(headers: Headers, value: string): void {
   headers.set("link", existing ? `${existing}, ${value}` : value);
 }
 
-// Canonical HTML URL for a `.md` / `.json` twin served from ASSETS: strip the
-// projection extension, fold `/index` to `/`, and resolve against the site
-// origin (never the placeholder prerender origin).
+function isExcludedTwinPath(pathname: string, excludeTwins: Set<string> | null): boolean {
+  return (
+    pathname.startsWith("/.well-known/") ||
+    pathname === "/openapi.json" ||
+    Boolean(excludeTwins?.has(pathname))
+  );
+}
+
+// Canonical HTML URL for a `.md` / `.json` twin served from ASSETS: honor any
+// prerender-recorded override (`metadata.canonical`, or `null` for `noindex`)
+// before falling back to stripping the extension and folding `/index` to `/`.
 function twinCanonicalUrl(
+  assetPathname: string,
   url: URL,
-  opts: { siteOrigin?: string | null; basePath?: string },
+  opts: {
+    siteOrigin?: string | null;
+    basePath?: string;
+    twinCanonicals?: Record<string, string | null>;
+  },
 ): string | undefined {
-  const stripped = url.pathname.replace(/\.(?:md|json)$/i, "");
-  const cleanPath = stripped === "/index" ? "/" : stripped || "/";
   const origin = opts.siteOrigin || (url.origin !== PRERENDER_ORIGIN ? url.origin : null);
+  if (opts.twinCanonicals && Object.prototype.hasOwnProperty.call(opts.twinCanonicals, assetPathname)) {
+    const override = opts.twinCanonicals[assetPathname];
+    if (override === null || override === undefined) return undefined;
+    if (override.startsWith("/") && !override.startsWith("//")) {
+      return origin ? `${origin}${opts.basePath ?? ""}${override}` : undefined;
+    }
+    return override;
+  }
+  const stripped = assetPathname.replace(/\.(?:md|json)$/i, "");
+  const cleanPath = stripped === "/index" ? "/" : stripped || "/";
   if (!origin) return undefined;
   return `${origin}${opts.basePath ?? ""}${cleanPath}`;
 }
@@ -330,6 +355,7 @@ export function withAssets(
     siteOrigin?: string | null;
     basePath?: string;
     excludeTwins?: string[];
+    twinCanonicals?: Record<string, string | null>;
   } = {},
 ): { fetch(request: Request, env?: AssetEnv, ctx?: WorkerExecutionContext): Promise<Response> } {
   const twinRobots = opts.twinRobots === undefined ? DEFAULT_TWIN_ROBOTS : opts.twinRobots;
@@ -355,22 +381,24 @@ export function withAssets(
           const base = url.pathname === "/" ? "/index" : url.pathname.replace(/\/+$/, "");
           const assetUrl = new URL(url);
           assetUrl.pathname = `${base}.${target}`;
-          const a = await assets.fetch(new Request(assetUrl.toString(), { headers: request.headers }));
-          if (a.ok) {
-            const headers = new Headers(a.headers);
-            if (opts.link) headers.set("link", opts.link);
-            const canonical = twinCanonicalUrl(url, opts);
-            if (canonical) appendLinkHeader(headers, canonicalLinkHeader(canonical));
-            if (twinRobots !== false && twinRobots) headers.set("x-robots-tag", twinRobots);
-            varyAccept(headers);
-            // Edge caches on Cloudflare Free/Pro ignore Vary: Accept; guard the clean
-            // HTML URL so a negotiated projection is never cached under it.
-            headers.set("cache-control", "private, no-store");
-            if (target === "json") return new Response(a.body, { status: 200, headers });
-            const body = await a.text();
-            headers.set("content-type", "text/markdown; charset=utf-8");
-            headers.set("x-markdown-tokens", estimateTokens(body));
-            return new Response(body, { status: 200, headers });
+          if (!isExcludedTwinPath(assetUrl.pathname, excludeTwins)) {
+            const a = await assets.fetch(new Request(assetUrl.toString(), { headers: request.headers }));
+            if (a.ok) {
+              const headers = new Headers(a.headers);
+              if (opts.link) headers.set("link", opts.link);
+              const canonical = twinCanonicalUrl(assetUrl.pathname, url, opts);
+              if (canonical) appendLinkHeader(headers, canonicalLinkHeader(canonical));
+              if (twinRobots !== false && twinRobots) headers.set("x-robots-tag", twinRobots);
+              varyAccept(headers);
+              // Edge caches on Cloudflare Free/Pro ignore Vary: Accept; guard the clean
+              // HTML URL so a negotiated projection is never cached under it.
+              headers.set("cache-control", "private, no-store");
+              if (target === "json") return new Response(a.body, { status: 200, headers });
+              const body = await a.text();
+              headers.set("content-type", "text/markdown; charset=utf-8");
+              headers.set("x-markdown-tokens", estimateTokens(body));
+              return new Response(body, { status: 200, headers });
+            }
           }
         }
         // No such asset (or a fragment, or HEAD) → the pipeline (step 3). It renders
@@ -401,15 +429,13 @@ export function withAssets(
           const negotiated = isPagePath && ct.includes("text/html");
           const isTwinAsset =
             (url.pathname.endsWith(".md") || url.pathname.endsWith(".json")) &&
-            !url.pathname.startsWith("/.well-known/") &&
-            url.pathname !== "/openapi.json" &&
-            !excludeTwins?.has(url.pathname);
+            !isExcludedTwinPath(url.pathname, excludeTwins);
           if (addLink || immutable || negotiated || isTwinAsset) {
             const headers = new Headers(a.headers);
             if (addLink) headers.set("link", opts.link!);
             if (isTwinAsset) {
               if (twinRobots !== false && twinRobots) headers.set("x-robots-tag", twinRobots);
-              const canonical = twinCanonicalUrl(url, opts);
+              const canonical = twinCanonicalUrl(url.pathname, url, opts);
               if (canonical) appendLinkHeader(headers, canonicalLinkHeader(canonical));
             }
             if (immutable) headers.set("cache-control", "public, max-age=31536000, immutable");

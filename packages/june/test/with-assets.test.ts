@@ -347,4 +347,54 @@ describe("withAssets: twin SEO headers and edge-cache safety", () => {
       expect(res.headers.get("link")).toBeNull();
     }
   });
+
+  test("Step 1 skips excluded public files (/data/sample + Accept: application/json falls through to pipeline)", async () => {
+    const assets = fakeAssets({
+      "/data/sample.json": ['{"sample":true}', "application/json"],
+      "/notes/raw.md": ["# Raw", "text/markdown"],
+    });
+    const w = withAssets(pipeline, { excludeTwins: ["/data/sample.json", "/notes/raw.md"] });
+
+    const jsonRes = await w.fetch(get("/data/sample", { accept: "application/json" }), { ASSETS: assets });
+    expect(await jsonRes.text()).toBe("DYNAMIC");
+    expect(jsonRes.headers.get("x-robots-tag")).toBeNull();
+    expect(jsonRes.headers.get("link")).toBeNull();
+
+    const mdRes = await w.fetch(get("/notes/raw", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(await mdRes.text()).toBe("DYNAMIC");
+  });
+
+  test("twinCanonicals honors prerender metadata.canonical and noindex overrides in both Step 1 and Step 2", async () => {
+    const assets = fakeAssets({
+      "/alias.md": ["# Alias\n", "text/markdown"],
+      "/ext.json": ['{"ext":true}', "application/json"],
+      "/secret.md": ["# Secret\n", "text/markdown"],
+    });
+    const w = withAssets(pipeline, {
+      siteOrigin: "https://site.example",
+      basePath: "/sub",
+      twinCanonicals: {
+        "/alias.md": "/preferred",
+        "/ext.json": "https://other.example/p",
+        "/secret.md": null,
+      },
+    });
+
+    const aliasStep1 = await w.fetch(get("/alias", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(aliasStep1.headers.get("link")).toBe('<https://site.example/sub/preferred>; rel="canonical"');
+    const aliasStep2 = await w.fetch(get("/alias.md"), { ASSETS: assets });
+    expect(aliasStep2.headers.get("link")).toBe('<https://site.example/sub/preferred>; rel="canonical"');
+
+    const extStep1 = await w.fetch(get("/ext", { accept: "application/json" }), { ASSETS: assets });
+    expect(extStep1.headers.get("link")).toBe('<https://other.example/p>; rel="canonical"');
+    const extStep2 = await w.fetch(get("/ext.json"), { ASSETS: assets });
+    expect(extStep2.headers.get("link")).toBe('<https://other.example/p>; rel="canonical"');
+
+    const secretStep1 = await w.fetch(get("/secret", { accept: "text/markdown" }), { ASSETS: assets });
+    expect(secretStep1.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(secretStep1.headers.get("link")).toBeNull();
+    const secretStep2 = await w.fetch(get("/secret.md"), { ASSETS: assets });
+    expect(secretStep2.headers.get("x-robots-tag")).toBe("noindex, follow");
+    expect(secretStep2.headers.get("link")).toBeNull();
+  });
 });
