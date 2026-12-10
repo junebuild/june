@@ -1,22 +1,15 @@
 # @junejs/og
 
-Cross-platform OG image generation. Cloudflare Workers, Vercel Edge, and
-Node.js / Bun all share one `ImageResponse` import; the matching backend is
-selected at build or resolve time via `package.json` export conditions.
+Cross-platform OG image generation for June. Import `ImageResponse`,
+`loadDefaultFonts`, `loadGoogleFont`, `hasCJK`, and `OG_HEADERS` from
+`@junejs/og`; export conditions select the right renderer automatically across
+Cloudflare Workers, Edge runtimes, and Node.js / Bun.
 
-## Runtime backends
-
-| Export condition | Target runtime | Backend |
-| --- | --- | --- |
-| `workerd` | Cloudflare Workers | `workers-og` |
-| `edge-light` | Vercel Edge | `@vercel/og` |
-| `default` | Node.js / Bun (local dev & Node servers) | `satori` + `@resvg/resvg-js` |
-
-## Node / Bun install
+## Node.js / Bun install
 
 `satori` and `@resvg/resvg-js` are optional `peerDependencies` loaded lazily by
-the `default` backend, so Workers and Edge builds never pull native bindings.
-For local image generation on Node or Bun, install them in your app:
+the default Node/Bun backend, so Workers and Edge builds stay dependency-light.
+For local image generation on Node.js or Bun, install them in your app:
 
 ```bash
 bun add satori @resvg/resvg-js
