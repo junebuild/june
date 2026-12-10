@@ -57,9 +57,9 @@ describe("document head", () => {
 
   test("hreflang alternates list every locale + x-default", async () => {
     const html = await (await get("/docs/intro")).text();
-    expect(html).toContain('rel="alternate" hrefLang="de" href="/de/docs/intro"');
+    expect(html).toContain('rel="alternate" hrefLang="de" href="http://june.test/de/docs/intro"');
     expect(html).toContain('rel="alternate" hrefLang="fr" href="http://june-fr.example/docs/intro"');
-    expect(html).toContain('hrefLang="x-default"');
+    expect(html).toContain('hrefLang="x-default" href="http://june.test/docs/intro"');
   });
 });
 
