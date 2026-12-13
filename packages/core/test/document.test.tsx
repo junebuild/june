@@ -713,13 +713,25 @@ describe("WEBMCP_SCRIPT", () => {
     expect(err.status).toBe(500);
   });
 
-  test("rejects with Invalid MCP response when HTTP 200 payload lacks result", async () => {
-    for (const badBody of ["not json", "{}", "[]", "null"]) {
+  test("rejects with Invalid MCP response and HTTP status when HTTP 200 payload is malformed or mismatched", async () => {
+    const badPayloads = [
+      "not json",
+      "{}",
+      "[]",
+      "null",
+      JSON.stringify({ jsonrpc: "1.0", id: 1, result: { content: [] } }),
+      JSON.stringify({ jsonrpc: "2.0", id: 99, result: { content: [] } }),
+      JSON.stringify({ jsonrpc: "2.0", result: { content: [] } }),
+    ];
+    for (const badBody of badPayloads) {
       const [tool] = setupWebMcp(
         [{ name: "ping", description: "Ping", inputSchema: { type: "object", properties: {} } }],
         (async () => new Response(badBody, { status: 200 })) as unknown as typeof fetch,
       );
-      await expect(tool!.execute({})).rejects.toThrow("Invalid MCP response");
+      const err = (await tool!.execute({}).catch((e) => e)) as Error & { status?: number };
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toBe("Invalid MCP response");
+      expect(err.status).toBe(200);
     }
   });
 
