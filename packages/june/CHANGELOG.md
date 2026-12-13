@@ -1,5 +1,15 @@
 # @junejs/server
 
+## 0.2.11
+
+### Patch Changes
+
+- [#443](https://github.com/junebuild/june/pull/443) [`7303a2f`](https://github.com/junebuild/june/commit/7303a2f0ca25777c33f31066f080fbf6f87bf3c3) Thanks [@linyiru](https://github.com/linyiru)! - - **WebMCP error handling (`@junejs/core`)**: `WEBMCP_SCRIPT` now rejects with a descriptive `Error` carrying the JSON-RPC `code`, `message`, `data`, and HTTP `status` on JSON-RPC protocol errors, HTTP failures, or malformed responses — instead of silently resolving `execute()` to `undefined` while preserving successful `result` payloads and `result.isError` tool-execution errors ([#441](https://github.com/junebuild/june/issues/441)).
+  - **Request-scoped `waitUntil` (`@junejs/core`, `@junejs/db`, `@junejs/server`)**: Expose optional `ctx.waitUntil` on `RouteContext` (loaders, streaming routes, resource routes) and `ActionContext` (`/api` and `/mcp` `defineAction` handlers), plus an ambient `waitUntil(promise)` helper from `@junejs/db` / `@junejs/server`. On Cloudflare Workers, `createWorker` binds to each invocation's `ExecutionContext.waitUntil` without exposing `env` or raw bindings; on native hosts, it falls back to a detached non-blocking promise whose rejections are logged ([#442](https://github.com/junebuild/june/issues/442)).
+- Updated dependencies [[`7303a2f`](https://github.com/junebuild/june/commit/7303a2f0ca25777c33f31066f080fbf6f87bf3c3)]:
+  - @junejs/core@0.2.11
+  - @junejs/db@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @junejs/pdf
 
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [[`7303a2f`](https://github.com/junebuild/june/commit/7303a2f0ca25777c33f31066f080fbf6f87bf3c3)]:
+  - @junejs/core@0.2.11
+
 ## 0.2.10
 
 ### Patch Changes
