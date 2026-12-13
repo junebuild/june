@@ -16,7 +16,7 @@
 
 import React from "react";
 
-import type { Principal, Session } from "./context";
+import type { Principal, Session, WaitUntil } from "./context";
 
 // "fragment" is the soft-nav/live-apply transport (Route A): the [data-june-root]
 // inner HTML for the SAME url, morphed in on the client. Not an agent surface — a
@@ -94,6 +94,10 @@ export type RouteContext<
   // never thread ctx. See @junejs/server's scope.ts (docs/data-layer-boundary.md).
   user?: Principal;
   session?: Session;
+  // Schedule request-scoped background work without delaying the response
+  // (e.g. telemetry). Bound to Worker ExecutionContext.waitUntil on edge;
+  // falls back to a detached non-blocking promise on native hosts.
+  waitUntil?: WaitUntil;
 };
 
 export type RouteCache = {

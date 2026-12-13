@@ -42,6 +42,10 @@ export type RequestScope = {
   // module-global setter nor `env` on ctx. Opaque here on purpose — @junejs/db
   // never names the app's service shape; the app supplies the type at the read.
   services?: unknown;
+  // Host-provided per-request background task hook (e.g. Worker
+  // ExecutionContext.waitUntil). Absent on native hosts — `waitUntil()` falls
+  // back to `detachedWaitUntil()`.
+  waitUntil?: (promise: Promise<unknown>) => void;
 };
 
 // The minimal slice of AsyncLocalStorage we use — kept structural so this module
@@ -160,6 +164,27 @@ export function currentLocale(): string | undefined {
 // return type is sound — a caller guarding only `undefined` can't be handed a null.
 export function currentServices<T = unknown>(): T | undefined {
   return (als?.getStore()?.services ?? undefined) as T | undefined;
+}
+
+// Native-host fallback for request-scoped background tasks: lets the promise run
+// detached without delaying the HTTP response and logs rejections so they don't
+// crash the process as unhandled rejections.
+export function detachedWaitUntil(promise: Promise<unknown>): void {
+  void Promise.resolve(promise).catch((error) => {
+    console.error("[june] background waitUntil task rejected:", error);
+  });
+}
+
+// Schedule a background task tied to the current request scope when the host
+// supplies one (e.g. Worker ExecutionContext.waitUntil), or fall back to a
+// detached promise on native hosts / outside a scope.
+export function waitUntil(promise: Promise<unknown>): void {
+  const hostWaitUntil = als?.getStore()?.waitUntil;
+  if (hostWaitUntil && hostWaitUntil !== waitUntil) {
+    hostWaitUntil(promise);
+    return;
+  }
+  detachedWaitUntil(promise);
 }
 
 function pick<K extends keyof Resources>(name: K): NonNullable<Resources[K]> {

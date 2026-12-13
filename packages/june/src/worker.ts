@@ -277,7 +277,16 @@ export function createWorker(
     fetch(request, env, ctx) {
       currentEnv = env; // per-isolate-stable consumers only (resources/services)
       requestLocals.set(request, { env, ctx }); // per-invocation consumers (agent surface)
-      return pipeline.fetch(request);
+      const waitUntil =
+        typeof ctx?.waitUntil === "function"
+          ? (() => {
+              const bound = ctx.waitUntil.bind(ctx);
+              return (promise: Promise<unknown>) => {
+                bound(promise);
+              };
+            })()
+          : undefined;
+      return pipeline.fetch(request, waitUntil ? { waitUntil } : undefined);
     },
   };
 }

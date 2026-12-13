@@ -3,7 +3,7 @@
 // them outside a scope, or undeclared, throws actionable guidance.
 import { describe, expect, test, beforeAll } from "bun:test";
 
-import { db, kv, currentServices, runInScope, ensureScope, requestLocal, isolateLocal, registerSqlTagger } from "../src/scope";
+import { db, kv, currentServices, waitUntil, detachedWaitUntil, runInScope, ensureScope, requestLocal, isolateLocal, registerSqlTagger } from "../src/scope";
 import type { JuneDb } from "@junejs/core/resources";
 
 beforeAll(async () => {
@@ -157,5 +157,84 @@ describe("isolateLocal — state that outlives the request", () => {
     };
     const mine = isolateLocal("test.shared", () => ({ from: "first" }));
     expect(fresh.isolateLocal("test.shared", () => ({ from: "second" }))).toBe(mine);
+  });
+});
+
+describe("waitUntil — request-scoped background task hook", () => {
+  test("forwards the exact promise to the scope's host waitUntil hook", async () => {
+    const held: Promise<unknown>[] = [];
+    const task = Promise.resolve("telemetry");
+    await runInScope({ resources: {}, waitUntil: (p) => { held.push(p); } }, () => {
+      waitUntil(task);
+    });
+    expect(held).toHaveLength(1);
+    expect(held[0]).toBe(task);
+  });
+
+  test("falls back to detached non-blocking execution without a host hook or outside a scope", async () => {
+    const originalError = console.error;
+    const errors: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      errors.push(args);
+    };
+    try {
+      let resolved = false;
+      let release!: () => void;
+      const slow = new Promise<void>((r) => { release = () => { resolved = true; r(); }; });
+      // Inside a scope without waitUntil
+      await runInScope({ resources: {} }, () => {
+        waitUntil(slow);
+      });
+      expect(resolved).toBe(false);
+      release();
+      await slow;
+      expect(resolved).toBe(true);
+
+      // Rejected background promise outside a scope is logged, not unhandled
+      waitUntil(Promise.reject(new Error("boom-outside")));
+      detachedWaitUntil(Promise.reject(new Error("boom-detached")));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(errors.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      console.error = originalError;
+    }
+  });
+
+  test("interleaved concurrent runInScope calls isolate waitUntil hooks", async () => {
+    const heldA: Promise<unknown>[] = [];
+    const heldB: Promise<unknown>[] = [];
+    let releaseA!: () => void;
+    const gateA = new Promise<void>((r) => { releaseA = r; });
+
+    const reqA = runInScope({ resources: {}, waitUntil: (p) => { heldA.push(p); } }, async () => {
+      await gateA;
+      waitUntil(Promise.resolve("A"));
+    });
+    const reqB = runInScope({ resources: {}, waitUntil: (p) => { heldB.push(p); } }, async () => {
+      waitUntil(Promise.resolve("B"));
+    });
+
+    await reqB;
+    releaseA();
+    await reqA;
+
+    expect(heldA).toHaveLength(1);
+    expect(heldB).toHaveLength(1);
+    expect(await heldA[0]).toBe("A");
+    expect(await heldB[0]).toBe("B");
+  });
+
+  test("does not recurse infinitely if ambient waitUntil itself is seeded into scope", () => {
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      expect(() =>
+        runInScope({ resources: {}, waitUntil }, () => {
+          waitUntil(Promise.resolve("safe"));
+        }),
+      ).not.toThrow();
+    } finally {
+      console.error = originalError;
+    }
   });
 });

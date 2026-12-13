@@ -59,9 +59,9 @@ import {
   OPENAPI_MEDIA_TYPE,
   openApiDocument,
 } from "@junejs/core/api";
-import type { Principal, Session } from "@junejs/core/context";
+import type { Principal, Session, WaitUntil } from "@junejs/core/context";
 
-import { ensureScope, runInScope, setRequestLocale } from "@junejs/db";
+import { detachedWaitUntil, ensureScope, runInScope, setRequestLocale } from "@junejs/db";
 import { siteShortName, type AgentConfig } from "@junejs/core/config";
 import {
   LOCALE_COOKIE,
@@ -195,7 +195,8 @@ export type MiddlewareHandler = (
 /** @deprecated the former name (app/_extra); use {@link MiddlewareHandler}. */
 export type ExtraHandler = MiddlewareHandler;
 
-export type Pipeline = { fetch(request: Request): Promise<Response> };
+export type PipelineFetchOptions = { waitUntil?: WaitUntil };
+export type Pipeline = { fetch(request: Request, options?: PipelineFetchOptions): Promise<Response> };
 
 const DefaultNotFound: React.ComponentType<{ pathname: string }> = ({ pathname }) =>
   React.createElement(
@@ -922,7 +923,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
   const callerIdentity = async (request: Request) =>
     request.method === "POST" && cfg.identity ? await cfg.identity(request) : undefined;
 
-  async function handleRequest(request: Request): Promise<Response> {
+  async function handleRequest(request: Request, ctxWaitUntil: WaitUntil): Promise<Response> {
       const url = new URL(request.url);
 
       // --- agent surface ---------------------------------------------------
@@ -939,7 +940,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         const identity = await callerIdentity(request);
         return mcpHandler(
           request,
-          { request, ...identity },
+          { request, ...identity, waitUntil: ctxWaitUntil },
           mcpServerIdentity(url.origin, { site: docConfig.site, agent }),
           originPolicy,
         );
@@ -963,7 +964,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
           const refused = originRejection(request, originPolicy);
           if (refused !== undefined) return apiForbidden(request, refused);
           const identity = await callerIdentity(request);
-          return apiHandler(request, actionId, { request, ...identity }, originPolicy);
+          return apiHandler(request, actionId, { request, ...identity, waitUntil: ctxWaitUntil }, originPolicy);
         }
       }
       // The server card is read cross-origin by browser-based MCP clients; its
@@ -1054,6 +1055,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         target,
         locale,
         speculative,
+        waitUntil: ctxWaitUntil,
       };
       routePathOf.set(ctx, pathname);
 
@@ -1087,7 +1089,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
   }
 
   return {
-    async fetch(request: Request): Promise<Response> {
+    async fetch(request: Request, options?: PipelineFetchOptions): Promise<Response> {
       // Open the request's resources (memoized; env-bound on workerd) and run the
       // ENTIRE request inside the scope, so ambient db/kv/blob resolve to them in
       // loaders, views, and /mcp actions alike. ensureScope() lazily wires the
@@ -1095,7 +1097,11 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       await ensureScope();
       const resources = cfg.resources ? await cfg.resources() : {};
       const services = cfg.services ? await cfg.services() : undefined;
-      return runInScope({ resources, services }, () => handleRequest(request));
+      const hostWaitUntil = options?.waitUntil;
+      const ctxWaitUntil: WaitUntil = hostWaitUntil ?? detachedWaitUntil;
+      return runInScope({ resources, services, waitUntil: hostWaitUntil }, () =>
+        handleRequest(request, ctxWaitUntil),
+      );
     },
   };
 }

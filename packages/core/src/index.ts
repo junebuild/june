@@ -51,7 +51,7 @@ export type {
 } from "./resources";
 
 // Request-scoped context: the principal + resources routes and actions receive
-export type { Principal, Session, ActionContext } from "./context";
+export type { Principal, Session, ActionContext, WaitUntil } from "./context";
 
 // The shared document shell
 export {

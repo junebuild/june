@@ -79,6 +79,36 @@ app builds it where `env` lives and types it at the read — `@junejs/db` carrie
 it opaquely and never inspects it. A tool reaches these resources with neither a
 module-global setter nor an `env` on `ctx`.
 
+## Background work with `waitUntil`
+
+When a route loader, resource route, or `defineAction()` (`/api` or `/mcp`)
+needs to schedule short asynchronous work after the response is sent — such as
+writing telemetry or audit logs — use `ctx.waitUntil` or the ambient
+`waitUntil()` helper from `@junejs/db` (or `@junejs/server`):
+
+```ts
+import { waitUntil } from "@junejs/server";
+import { defineAction } from "@junejs/core/agent";
+
+export const trackEvent = defineAction({
+  id: "trackEvent",
+  description: "Record an event without blocking the response",
+  input: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+  run: ({ name }, ctx) => {
+    ctx.waitUntil?.(writeTelemetry(name));
+    // Or ambiently from helpers inside the request scope:
+    waitUntil(writeTelemetry(name));
+    return { ok: true };
+  },
+});
+```
+
+On Cloudflare Workers, `waitUntil` binds to the current request's
+`ExecutionContext.waitUntil` while keeping Worker `env` and other platform
+bindings private. On native hosts (Node/Bun, `june dev`) where there is no
+`ExecutionContext`, `waitUntil` falls back to running the promise detached
+without blocking the HTTP response and logs any rejection via `console.error`.
+
 ## Bring your own
 
 The default layer is **Juno**, but the magic — auto-batched reads and

@@ -14,6 +14,8 @@ export {
   setRequestLocale,
   currentLocale,
   currentServices,
+  waitUntil,
+  detachedWaitUntil,
   registerSqlTagger,
   type RequestScope,
 } from "./scope";
