@@ -14,6 +14,29 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-13
+
+Request-scoped `waitUntil` for loaders and actions, and proper WebMCP error surfacing. No
+migration is needed.
+
+### Added
+
+- `@junejs/core`, `@junejs/db`, and `@junejs/server` now expose an optional request-scoped
+  `ctx.waitUntil` hook on `RouteContext` (page loaders, streaming routes, and resource
+  routes) and `ActionContext` (`/api/<id>` and `/mcp` `defineAction` handlers), along with
+  an ambient `waitUntil(promise)` helper from `@junejs/db` / `@junejs/server`. On Cloudflare
+  Workers, `createWorker` binds to each invocation's `ExecutionContext.waitUntil` without
+  exposing `env` or raw bindings; on native hosts (Node/Bun, `june dev`), it falls back to
+  a detached non-blocking promise whose rejections are logged (#442, #443).
+
+### Fixed
+
+- `@junejs/core` (`WEBMCP_SCRIPT`) now validates the JSON-RPC `2.0` envelope and response
+  `id` and rejects `execute()` with an `Error` carrying the JSON-RPC `code`, `message`,
+  `data`, and HTTP `status` on protocol errors, HTTP failures, or malformed responses —
+  instead of silently resolving to `undefined` while preserving successful `result` payloads
+  and `result.isError` tool-execution errors (#441, #443).
+
 ## [0.2.10] - 2026-12-10
 
 Absolute URLs in `<link rel="alternate" hreflang>` tags. No migration is needed.
@@ -722,7 +745,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/junebuild/june/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/junebuild/june/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/junebuild/june/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/junebuild/june/compare/v0.2.7...v0.2.8
