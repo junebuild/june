@@ -12,6 +12,12 @@
 export type Principal = { id: string; [key: string]: unknown };
 export type Session = { id: string; [key: string]: unknown };
 
+// Request-scoped background work hook. On edge hosts (Cloudflare Workers) the
+// host binds `ExecutionContext.waitUntil` without exposing Worker bindings or
+// `env`; on native hosts (Node/Bun) the host provides a detached non-blocking
+// fallback so callers can schedule short post-response work identically.
+export type WaitUntil = (promise: Promise<unknown>) => void;
+
 // What a defineAction's run() receives as its SECOND argument: the same
 // request-scoped principal a route's load() sees. This is what lets the UI
 // dispatch and the /mcp path share ONE authorization model — an agent calling a
@@ -20,4 +26,5 @@ export type ActionContext = {
   request?: Request;
   user?: Principal;
   session?: Session;
+  waitUntil?: WaitUntil;
 };

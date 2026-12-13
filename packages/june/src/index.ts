@@ -30,7 +30,7 @@ export { db, kv, blob } from "@junejs/db";
 // The app-services seam (see AgentDurableObject's `services` / RequestScope.services):
 // read the isolate's app-defined bag from any tool or loader. The app builds it from
 // env at the isolate entry and types it here — `currentServices<AppServices>()`.
-export { currentServices } from "@junejs/db";
+export { currentServices, waitUntil } from "@junejs/db";
 // Declare that bag for the Worker side in june.config.ts (`services: defineServices(...)`)
 // — the twin of the DO's constructor injection, seeded into loaders/views/actions.
 export { defineServices, type ServicesConfig } from "@junejs/core/config";
@@ -76,6 +76,7 @@ export {
 export {
   createPipeline,
   type Pipeline,
+  type PipelineFetchOptions,
   type PipelineConfig,
   type RouteResolver,
   type Resolved,
@@ -96,7 +97,7 @@ export {
   type BetterAuthLike,
 } from "./connection-auth";
 export { createApp, type JuneApp, type CreateAppOptions } from "./app";
-export { createWorker, type WorkerManifest } from "./worker";
+export { createWorker, type WorkerManifest, type WorkerExecutionContext } from "./worker";
 export {
   juneBuild,
   buildManifest,

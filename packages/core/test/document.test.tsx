@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ACTION_REGISTRY, defineAction } from "@junejs/core/agent";
 import { deployOrigin } from "@junejs/core/config";
 import {
   canonicalLinkHeader,
@@ -8,8 +9,10 @@ import {
   Document,
   documentTitle,
   resolveDocumentRobots,
+  WEBMCP_SCRIPT,
   type DocumentConfig,
 } from "@junejs/core/document";
+import { mcpHandler } from "@junejs/core/mcp";
 
 const baseConfig: DocumentConfig = {
   site: { name: "Acme", titleTemplate: "%s — Acme", description: "Acme site" },
@@ -576,5 +579,193 @@ describe("Document hreflang alternates", () => {
       expect(html).toContain(`<link rel="alternate" hrefLang="fr" href="https://example.fr/about"/>`);
       expect(html).toContain(`<link rel="alternate" hrefLang="x-default" href="/docs/en/about"/>`);
     }
+  });
+});
+
+describe("WEBMCP_SCRIPT", () => {
+  const originalFetch = globalThis.fetch;
+  const originalNavigator = globalThis.navigator;
+  const originalDocument = globalThis.document;
+  let preexisting = new Map(ACTION_REGISTRY);
+
+  beforeEach(() => {
+    preexisting = new Map(ACTION_REGISTRY);
+    ACTION_REGISTRY.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    Object.defineProperty(globalThis, "navigator", { value: originalNavigator, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "document", { value: originalDocument, configurable: true, writable: true });
+    ACTION_REGISTRY.clear();
+    for (const [id, a] of preexisting) ACTION_REGISTRY.set(id, a);
+  });
+
+  function setupWebMcp(
+    tools: Array<{ name: string; description?: string; inputSchema?: unknown }>,
+    fetchStub: typeof fetch,
+  ) {
+    const registered: Array<{
+      name: string;
+      execute: (args: Record<string, unknown>) => Promise<unknown>;
+    }> = [];
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        modelContext: {
+          registerTool(def: { name: string; execute: (args: Record<string, unknown>) => Promise<unknown> }) {
+            registered.push(def);
+          },
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, "document", {
+      value: {
+        getElementById(id: string) {
+          return id === "june-webmcp" ? { textContent: JSON.stringify(tools) } : null;
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    globalThis.fetch = fetchStub;
+    new Function(WEBMCP_SCRIPT)();
+    return registered;
+  }
+
+  test("preserves successful result payloads", async () => {
+    const [tool] = setupWebMcp(
+      [{ name: "ping", description: "Ping", inputSchema: { type: "object", properties: {} } }],
+      (async () =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [{ type: "text", text: '{"ok":true}' }] },
+        })) as unknown as typeof fetch,
+    );
+    await expect(tool!.execute({})).resolves.toEqual({
+      content: [{ type: "text", text: '{"ok":true}' }],
+    });
+  });
+
+  test("preserves structured tool execution errors (result.isError)", async () => {
+    const errResult = {
+      content: [{ type: "text", text: '{"error":{"code":"invalid_input","message":"missing name"}}' }],
+      isError: true,
+    };
+    const [tool] = setupWebMcp(
+      [{ name: "greet", description: "Greet", inputSchema: { type: "object", properties: {} } }],
+      (async () => Response.json({ jsonrpc: "2.0", id: 1, result: errResult })) as unknown as typeof fetch,
+    );
+    await expect(tool!.execute({})).resolves.toEqual(errResult);
+  });
+
+  test("rejects with JSON-RPC error code and message on HTTP 200 error envelope", async () => {
+    const [tool] = setupWebMcp(
+      [{ name: "removed", description: "Removed", inputSchema: { type: "object", properties: {} } }],
+      (async () =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32602, message: "Unknown tool", data: { tools: [] } },
+        })) as unknown as typeof fetch,
+    );
+
+    const err = (await tool!.execute({}).catch((e) => e)) as Error & {
+      code?: unknown;
+      data?: unknown;
+      status?: number;
+    };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe("MCP error -32602: Unknown tool");
+    expect(err.code).toBe(-32602);
+    expect(err.data).toEqual({ tools: [] });
+    expect(err.status).toBe(200);
+  });
+
+  test("surfaces JSON-RPC error details on non-2xx responses (e.g. 403 mcpForbidden)", async () => {
+    const [tool] = setupWebMcp(
+      [{ name: "ping", description: "Ping", inputSchema: { type: "object", properties: {} } }],
+      (async () =>
+        Response.json(
+          { jsonrpc: "2.0", error: { code: -32001, message: "Forbidden: origin refused" } },
+          { status: 403 },
+        )) as unknown as typeof fetch,
+    );
+
+    const err = (await tool!.execute({}).catch((e) => e)) as Error & { code?: unknown; status?: number };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe("MCP error -32001: Forbidden: origin refused");
+    expect(err.code).toBe(-32001);
+    expect(err.status).toBe(403);
+  });
+
+  test("rejects on non-2xx HTTP status when body is not a JSON-RPC error", async () => {
+    const [tool] = setupWebMcp(
+      [{ name: "ping", description: "Ping", inputSchema: { type: "object", properties: {} } }],
+      (async () => new Response("Internal Server Error", { status: 500 })) as unknown as typeof fetch,
+    );
+
+    const err = (await tool!.execute({}).catch((e) => e)) as Error & { status?: number };
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe("MCP request failed: HTTP 500");
+    expect(err.status).toBe(500);
+  });
+
+  test("rejects with Invalid MCP response when HTTP 200 payload lacks result", async () => {
+    for (const badBody of ["not json", "{}", "[]", "null"]) {
+      const [tool] = setupWebMcp(
+        [{ name: "ping", description: "Ping", inputSchema: { type: "object", properties: {} } }],
+        (async () => new Response(badBody, { status: 200 })) as unknown as typeof fetch,
+      );
+      await expect(tool!.execute({})).rejects.toThrow("Invalid MCP response");
+    }
+  });
+
+  test("end-to-end against mcpHandler: removed tool rejects with -32602 while missing args returns isError", async () => {
+    defineAction({
+      id: "greet",
+      description: "Greet user",
+      input: {
+        type: "object",
+        properties: { name: { type: "string" } },
+        required: ["name"],
+      },
+      run: ({ name }) => ({ greeting: `Hi, ${name}` }),
+    });
+
+    const tools = setupWebMcp(
+      [
+        { name: "removed", description: "Stale tool", inputSchema: { type: "object", properties: {} } },
+        {
+          name: "greet",
+          description: "Greet user",
+          inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+        },
+      ],
+      (async (_url: string | URL | Request, init?: RequestInit) =>
+        mcpHandler(new Request("https://example.com/mcp", init))) as unknown as typeof fetch,
+    );
+
+    const removedErr = (await tools[0]!.execute({}).catch((e) => e)) as Error & {
+      code?: unknown;
+      status?: number;
+    };
+    expect(removedErr).toBeInstanceOf(Error);
+    expect(removedErr.code).toBe(-32602);
+    expect(removedErr.message).toContain("Unknown tool");
+    expect(removedErr.status).toBe(200);
+
+    const invalidArgsRes = (await tools[1]!.execute({})) as {
+      isError?: boolean;
+      content: Array<{ type: string; text: string }>;
+    };
+    expect(invalidArgsRes.isError).toBe(true);
+    expect(JSON.parse(invalidArgsRes.content[0]!.text).error.code).toBe("invalid_input");
+
+    await expect(tools[1]!.execute({ name: "Ada" })).resolves.toEqual({
+      content: [{ type: "text", text: JSON.stringify({ greeting: "Hi, Ada" }) }],
+    });
   });
 });
