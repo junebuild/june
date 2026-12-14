@@ -276,6 +276,17 @@ links are the locales the entries listed, unless one of them sets
   locale's home, so the sitemap never lists it at that path: a route named
   `/en` appears at `/en/en` and `/de/en`.
 
+### Check a localized link before sharing it
+
+Open the exact URL a reader will receive in a fresh browser profile. For
+example, open `/de/docs/intro` with an English browser preference. Check the
+page's language and canonical URL, then open `/de/docs/intro.md` and
+`/de/docs/intro.json` to check the Markdown content and JSON `locale` an agent
+will read. Keep the locale prefix in all three URLs. A private window works
+for a local preview. For a publicly reachable preview, a disposable
+[browser sandbox](https://cloudbrowser.tv/browser-sandbox) is another way
+to open the link with fresh site storage.
+
 ## The generated skill and the catalog
 
 Every app publishes one skill, named after its host (`june.build` →
