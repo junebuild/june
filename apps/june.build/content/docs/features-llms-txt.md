@@ -278,14 +278,26 @@ links are the locales the entries listed, unless one of them sets
 
 ### Check a localized link before sharing it
 
-Open the exact URL a reader will receive in a fresh browser profile. For
-example, open `/de/docs/intro` with an English browser preference. Check the
-page's language and canonical URL, then open `/de/docs/intro.md` and
-`/de/docs/intro.json` to check the Markdown content and JSON `locale` an agent
-will read. Keep the locale prefix in all three URLs. A private window works
-for a local preview. For a publicly reachable preview, a disposable
-[browser sandbox](https://cloudbrowser.tv/browser-sandbox) is another way
-to open the link with fresh site storage.
+Pick a locale URL from `/sitemap.xml` or a localized Markdown link from
+`/llms.txt`. Keep its host and path prefix when checking the other formats.
+For example, try the German greeting in `examples/i18n` with an English
+language preference (replace the origin with your dev server's):
+
+```bash
+page=http://localhost:3000/de/greet
+curl -i -H 'Accept-Language: en' "$page"
+curl -i -H 'Accept-Language: en' "$page.md"
+curl -i -H 'Accept-Language: en' "$page.json"
+```
+
+Expect `200`, `<html lang="de">`, a canonical URL ending in `/de/greet`,
+and the greeting “Hallo, Ada!”. This route's loader returns `locale: "de"`,
+which appears in both JSON and the Markdown derived from it. Repeat with
+`Accept-Language: de`. The URL should still serve German.
+
+On your own routes, check only the projections the page offers. Your loader
+or `json()` defines the JSON fields. Check the actual text too, since a
+missing translation can fall back to the default language.
 
 ## The generated skill and the catalog
 
