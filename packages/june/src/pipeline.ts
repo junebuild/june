@@ -67,6 +67,7 @@ import {
   LOCALE_COOKIE,
   localeAlternates,
   localeDir,
+  localeHref,
   matchPinnedLocale,
   negotiateLocale,
   type I18nConfig,
@@ -555,7 +556,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       (acc, L) => React.createElement(L, null, acc),
       boundary,
     );
-    const metadata = typeof def.metadata === "object" ? def.metadata : undefined;
+    const metadata = resolveMeta(def, undefined, ctx);
     // No await between here and React taking loadPromise (see the caller); the
     // breadcrumb trail is resolved before load() starts.
     const stream = await renderToReadableStream(
@@ -672,9 +673,22 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
   }
 
   function resolveMeta(def: BrandedRoute, data: unknown, ctx: RouteContext): Metadata | undefined {
-    return typeof def.metadata === "function"
+    const meta = typeof def.metadata === "function"
       ? (def.metadata as (d: unknown, c: RouteContext) => Metadata)(data, ctx)
       : def.metadata;
+    // The request URL stays bare for routing, loaders and hreflang. Only the
+    // default canonical follows negotiation, shared by HTML and both twins.
+    if (!cfg.i18n || !ctx.locale || meta?.canonical || meta?.robots?.includes("noindex")) return meta;
+    const path = routePathOf.get(ctx);
+    if (!path || matchPinnedLocale(cfg.i18n, ctx.url.host, ctx.url.pathname)) return meta;
+    const href = localeHref(cfg.i18n, path, ctx.locale, {
+      currentHost: ctx.url.host,
+      protocol: ctx.url.protocol.slice(0, -1),
+    });
+    if (href.startsWith("/")) return { ...meta, canonical: href };
+    // An absolute locale URL bypasses pageCanonical's root-relative basePath.
+    const domain = new URL(href);
+    return { ...meta, canonical: domain.origin + (docConfig.basePath ?? "") + domain.pathname };
   }
 
   async function renderMarkdown(

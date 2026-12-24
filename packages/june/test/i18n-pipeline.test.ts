@@ -529,6 +529,8 @@ describe("negotiated page responses (#423)", () => {
     routeList: () => [],
     resolve: async (path) => path === "/missing" ? null : {
       def: route<unknown>({
+        metadata: path === "/custom" ? { canonical: "/preferred" } :
+          path === "/hidden" ? { robots: "noindex" } : undefined,
         load: (ctx) => {
           if (path === "/only-en" && ctx.locale !== "en") throw new Error("untranslated");
           return { locale: ctx.locale };
@@ -554,5 +556,48 @@ describe("negotiated page responses (#423)", () => {
     const pinned = await get("/de/thing.json");
     expect(pinned.headers.get("vary")).toBe("accept");
     expect(pinned.headers.get("cache-control")).toBeNull();
+  });
+
+  test("HTML, streams and twins identify the selected locale without redirecting", async () => {
+    for (const path of ["/thing", "/stream", "/"]) {
+      const url = "http://example.com/de" + (path === "/" ? "" : path);
+      const html = await (await get(path + "?q=1")).text();
+      expect(html).toContain(`rel="canonical" href="${url}"`);
+      const stem = path === "/" ? "/index" : path;
+      for (const suffix of [".md", ".json"]) {
+        const res = await get(stem + suffix);
+        expect(res.headers.get("link")).toContain(`<${url}>; rel="canonical"`);
+        if (suffix === ".md") expect(await res.text()).toContain(`canonical: "${url}"`);
+      }
+    }
+  });
+
+  test("cookie-selected domains, Accept negotiation and author metadata", async () => {
+    const headers = { cookie: "june-locale=fr", "accept-language": "de" };
+    const url = "http://example.fr/thing";
+    expect(await (await get("/thing", headers)).text()).toContain(`rel="canonical" href="${url}"`);
+    const md = await get("/thing", { ...headers, accept: "text/markdown" });
+    expect(await md.text()).toContain(`canonical: "${url}"`);
+    expect((await get("/custom.json")).headers.get("link")).toContain("<http://example.com/preferred>");
+    expect((await get("/hidden.md")).headers.get("link")).toBeNull();
+  });
+
+  test("the worker uses the public base path once on both local and dedicated locale origins", async () => {
+    const worker = createWorker({
+      routes: { "/thing": route({ json: (_data, ctx) => ({ locale: ctx.locale }) }) },
+      document: { ...docConfig, site: { name: "T", url: "https://app.example" }, basePath: "/base" },
+      agent: resolveAgent(undefined),
+      i18n: { ...i18n, prefixDefaultLocale: true },
+    });
+    for (const [lang, canonical] of [
+      ["de", "https://app.example/base/de/thing"],
+      ["fr", "https://example.fr/base/thing"],
+    ] as const) {
+      const headers = { "accept-language": lang };
+      const res = await worker.fetch(new Request("https://preview.example/thing.json", { headers }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("link")).toContain(`<${canonical}>; rel="canonical"`);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
   });
 });
