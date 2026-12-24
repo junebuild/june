@@ -224,9 +224,16 @@ canonical for `/about.md` and `/about.json` points to the same HTML page
 when they negotiate German. June sets `Cache-Control: private, no-store`
 and varies these responses by `Accept`, `Accept-Language` and `Cookie`.
 
+June uses the negotiated locale URL as the default canonical only if it
+resolves back to the same page in that locale. For example, with English
+at `/en` and German at `/en/x`, an English response at `/x` keeps `/x` as
+its canonical because `/en/x` is the German home page.
+
 The sitemap leaves the bare path out and lists the locale URLs
 (`/en/about`, `/de/about`), each one page in one language. A `static()` build
-lists the same, and writes no file at the bare path.
+writes a static route at those locale URLs. For a dynamic route, each
+`staticPaths` entry keeps its own path as the default canonical, even if
+the entry has no locale prefix.
 
 The one place the bare path is still listed is a host where no locale lives:
 every locale on its own domain, and the sitemap read from another host, such
