@@ -373,6 +373,8 @@ describe("sitemapXml()", () => {
         (m) => m[1],
       );
     expect(preview()).toEqual(["https://preview.example.dev/page"]);
+    const redirects = sitemapXml("https://preview.example.dev", ["/page"], { ...i18n, redirectUnownedPaths: true });
+    expect(redirects).not.toContain("<loc>");
     expect(preview(true)).toEqual([]); // files only: nothing was written there
   });
 
