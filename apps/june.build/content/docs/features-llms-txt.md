@@ -218,9 +218,13 @@ and the sitemap's first entry for the page.
 
 Where every locale has a path prefix (a `path` on each, or
 `prefixDefaultLocale`), the bare path is no locale's URL. A server still
-answers it, by negotiating a language, so it is several pages at one address:
-a second canonical for the default locale's page, and a URL none of the locale
-URLs link back to. The sitemap leaves it out and lists the locale URLs
+answers it by negotiating a language. For example, a German reader can get
+a German page at `/about` with a canonical URL of `/de/about`. The default
+canonical for `/about.md` and `/about.json` points to the same HTML page
+when they negotiate German. June sets `Cache-Control: private, no-store`
+and varies these responses by `Accept`, `Accept-Language` and `Cookie`.
+
+The sitemap leaves the bare path out and lists the locale URLs
 (`/en/about`, `/de/about`), each one page in one language. A `static()` build
 lists the same, and writes no file at the bare path.
 
