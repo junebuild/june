@@ -263,7 +263,7 @@ describe("staticSite() — the sitemap lists each locale's URL of a page, and on
     const xml = await readFile(join(outDir, "static", "sitemap.xml"), "utf8");
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
     const file = (path: string) => join(outDir, "static", path === "/" ? "index.html" : `${path.slice(1)}/index.html`);
-    return { locs, prerendered: r.prerendered, missing: locs.filter((p) => !existsSync(file(p))) };
+    return { outDir, locs, prerendered: r.prerendered, missing: locs.filter((p) => !existsSync(file(p))) };
   };
 
   test("an unprefixed default locale: the bare path and each prefixed URL", async () => {
@@ -287,6 +287,16 @@ describe("staticSite() — the sitemap lists each locale's URL of a page, and on
       "export default function P(){return <main>post</main>;}\n" +
       "export const llms = () => [{ path: '/posts/a' }, { path: '/posts/b' }];\n" +
       `export const staticPaths = ${JSON.stringify(staticPaths)};\n`,
+  });
+
+  test("a bare staticPaths entry keeps its published canonical when all locales have prefixes", async () => {
+    const { outDir } = await build(`{ en: { path: "/en" }, de: { path: "/de" } }`, post(["/posts/a"]));
+    const dir = join(outDir, "static");
+    expect(existsSync(join(dir, "en/posts/a/index.html"))).toBe(false);
+    const html = await readFile(join(dir, "posts/a/index.html"), "utf8");
+    const md = await readFile(join(dir, "posts/a.md"), "utf8");
+    expect(html).toContain('rel="canonical" href="https://l.example/posts/a"');
+    expect(md).toContain('canonical: "https://l.example/posts/a"');
   });
 
   test("a dynamic page prerendered in some locales is listed at those URLs only", async () => {

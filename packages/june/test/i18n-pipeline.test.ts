@@ -520,3 +520,139 @@ describe("document social tags under i18n", () => {
     expect(await get("https://example.com/de/page")).toContain(`rel="canonical" href="https://example.com/de/page"`);
   });
 });
+
+describe("negotiated page responses (#423)", () => {
+  const pipeline = createPipeline({
+    docConfig,
+    agent: resolveAgent(undefined),
+    i18n: { ...i18n, prefixDefaultLocale: true },
+    routeList: () => [],
+    resolve: async (path) => path === "/missing" ? null : {
+      def: route<unknown>({
+        metadata: path === "/custom" ? { canonical: "/preferred" } :
+          path === "/hidden" ? { robots: "noindex" } : undefined,
+        load: (ctx) => {
+          if (path === "/only-en" && ctx.locale !== "en") throw new Error("untranslated");
+          return { locale: ctx.locale };
+        },
+        view: () => React.createElement("p", null, "hi"),
+      }),
+      loading: path === "/stream" ? () => null : undefined,
+      params: {},
+      chain: [],
+    },
+  });
+  const get = (path: string, headers: Record<string, string> = { "accept-language": "de" }) =>
+    pipeline.fetch(new Request("http://example.com" + path, { headers }));
+
+  test("negotiation guards pages, streams, projections and localized errors against cache reuse", async () => {
+    for (const path of ["/thing", "/thing.md", "/thing.json", "/stream", "/only-en", "/missing"]) {
+      const res = await get(path);
+      expect(res.status).toBe(["/only-en", "/missing"].includes(path) ? 404 : 200);
+      expect(res.headers.get("vary")?.split(/, */).sort()).toEqual(["accept", "accept-language", "cookie"]);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      await res.text();
+    }
+    const pinned = await get("/de/thing.json");
+    expect(pinned.headers.get("vary")).toBe("accept");
+    expect(pinned.headers.get("cache-control")).toBeNull();
+  });
+
+  test("HTML, streams and twins identify the selected locale without redirecting", async () => {
+    for (const path of ["/thing", "/stream", "/"]) {
+      const url = "http://example.com/de" + (path === "/" ? "" : path);
+      const html = await (await get(path + "?q=1")).text();
+      expect(html).toContain(`rel="canonical" href="${url}"`);
+      const stem = path === "/" ? "/index" : path;
+      for (const suffix of [".md", ".json"]) {
+        const res = await get(stem + suffix);
+        expect(res.headers.get("link")).toContain(`<${url}>; rel="canonical"`);
+        if (suffix === ".md") expect(await res.text()).toContain(`canonical: "${url}"`);
+      }
+    }
+  });
+
+  test("nested prefixes cannot redirect the canonical to another locale's home", async () => {
+    const app = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: { defaultLocale: "en", locales: { en: { path: "/en" }, de: { path: "/en/x" } } },
+      routeList: () => [],
+      resolve: async () => ({ def: route({ view: () => "page", json: (_, ctx) => ctx.locale }), params: {}, chain: [] }),
+    });
+    for (const [lang, path] of [["en", "/x"], ["de", "/en/x/x"]] as const) {
+      const request = (suffix: string) => app.fetch(new Request("https://example.com/x" + suffix, {
+        headers: { "accept-language": lang },
+      }));
+      const canonical = "https://example.com" + path;
+      expect(await (await request("")).text()).toContain(`rel="canonical" href="${canonical}"`);
+      expect(await (await request(".md")).text()).toContain(`canonical: "${canonical}"`);
+      const json = await request(".json");
+      expect(json.headers.get("link")).toContain(`<${canonical}>; rel="canonical"`);
+      expect(await json.json()).toBe(lang);
+    }
+  });
+
+  test("cookie-selected domains, Accept negotiation and author metadata", async () => {
+    const headers = { cookie: "june-locale=fr", "accept-language": "de" };
+    const url = "http://example.fr/thing";
+    expect(await (await get("/thing", headers)).text()).toContain(`rel="canonical" href="${url}"`);
+    const md = await get("/thing", { ...headers, accept: "text/markdown" });
+    expect(await md.text()).toContain(`canonical: "${url}"`);
+    expect((await get("/custom.json")).headers.get("link")).toContain("<http://example.com/preferred>");
+    expect((await get("/hidden.md")).headers.get("link")).toBeNull();
+  });
+
+  test("the worker uses the public base path once on both local and dedicated locale origins", async () => {
+    const worker = createWorker({
+      routes: { "/thing": route({ json: (_data, ctx) => ({ locale: ctx.locale }) }) },
+      document: { ...docConfig, site: { name: "T", url: "https://app.example" }, basePath: "/base" },
+      agent: resolveAgent(undefined),
+      i18n: { ...i18n, prefixDefaultLocale: true },
+    });
+    for (const [lang, canonical] of [
+      ["de", "https://app.example/base/de/thing"],
+      ["fr", "https://example.fr/base/thing"],
+    ] as const) {
+      const headers = { "accept-language": lang };
+      const res = await worker.fetch(new Request("https://preview.example/thing.json", { headers }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("link")).toContain(`<${canonical}>; rel="canonical"`);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
+  test("disabled projections vary while resource and API responses keep their own headers", async () => {
+    const app = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: { ...i18n, prefixDefaultLocale: true },
+      routeList: () => [],
+      resolve: async (path) => {
+        if (path === "/raw") return {
+          params: {},
+          handler: () => new Response("raw", { headers: { vary: "origin", "cache-control": "public" } }),
+        };
+        if (path === "/page") return {
+          params: {},
+          chain: [],
+          def: route({ view: () => "page", md: false, json: false }),
+        };
+        return null;
+      },
+    });
+    const fetchPath = (path: string) => app.fetch(new Request("https://example.com" + path));
+    for (const path of ["/page.md", "/page.json"]) {
+      const miss = await fetchPath(path);
+      expect(miss.status).toBe(404);
+      expect(miss.headers.get("vary")).toContain("accept-language");
+      expect(miss.headers.get("cache-control")).toBe("private, no-store");
+    }
+    const raw = await fetchPath("/raw");
+    expect(raw.headers.get("vary")).toBe("origin");
+    expect(raw.headers.get("cache-control")).toBe("public");
+    const api = await fetchPath("/api/missing");
+    expect(api.status).toBe(404);
+    expect(api.headers.get("vary") ?? "").not.toContain("accept-language");
+  });
+});

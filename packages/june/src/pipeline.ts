@@ -67,6 +67,7 @@ import {
   LOCALE_COOKIE,
   localeAlternates,
   localeDir,
+  localeHref,
   matchPinnedLocale,
   negotiateLocale,
   type I18nConfig,
@@ -555,7 +556,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       (acc, L) => React.createElement(L, null, acc),
       boundary,
     );
-    const metadata = typeof def.metadata === "object" ? def.metadata : undefined;
+    const metadata = resolveMeta(def, undefined, ctx);
     // No await between here and React taking loadPromise (see the caller); the
     // breadcrumb trail is resolved before load() starts.
     const stream = await renderToReadableStream(
@@ -672,9 +673,28 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
   }
 
   function resolveMeta(def: BrandedRoute, data: unknown, ctx: RouteContext): Metadata | undefined {
-    return typeof def.metadata === "function"
+    const meta = typeof def.metadata === "function"
       ? (def.metadata as (d: unknown, c: RouteContext) => Metadata)(data, ctx)
       : def.metadata;
+    // The request URL stays bare for routing, loaders and hreflang. Only the
+    // default canonical follows negotiation, shared by HTML and both twins.
+    // staticPaths publishes its entries verbatim. A prefixed variant may have no file.
+    if (cfg.staticBuild) return meta;
+    if (!cfg.i18n || !ctx.locale || meta?.canonical || meta?.robots?.includes("noindex")) return meta;
+    const path = routePathOf.get(ctx);
+    if (!path || matchPinnedLocale(cfg.i18n, ctx.url.host, ctx.url.pathname)) return meta;
+    const href = localeHref(cfg.i18n, path, ctx.locale, {
+      currentHost: ctx.url.host,
+      protocol: ctx.url.protocol.slice(0, -1),
+    });
+    // A longer prefix can claim the proposed URL for a different page. Check
+    // the destination host and route before adding the deployment base path.
+    const target = new URL(href, ctx.url);
+    const pinned = matchPinnedLocale(cfg.i18n, target.host, target.pathname);
+    if (pinned?.locale !== ctx.locale || pinned.pathname !== path) return meta;
+    if (href.startsWith("/")) return { ...meta, canonical: href };
+    // An absolute locale URL bypasses pageCanonical's root-relative basePath.
+    return { ...meta, canonical: target.origin + (docConfig.basePath ?? "") + target.pathname };
   }
 
   async function renderMarkdown(
@@ -1015,6 +1035,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // host/path → locale, stripping the locale prefix off the front so the
       // router matches the bare route path. Only runs when `i18n` is configured.
       let locale: string | undefined;
+      let negotiatedLocale = false;
       let routeBase = url.pathname;
       if (cfg.i18n) {
         const pinned = matchPinnedLocale(cfg.i18n, url.host, url.pathname);
@@ -1027,6 +1048,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
           // say, then the built-in chain. The hook runs ONLY here, never when the
           // URL already pinned the locale, and a bare path pins an unprefixed
           // default locale.
+          negotiatedLocale = true;
           const override = cfg.i18n.resolveLocale?.({ url, headers: request.headers });
           locale =
             override && cfg.i18n.locales[override]
@@ -1044,7 +1066,20 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // --- routes ----------------------------------------------------------
       const { target, pathname, via, speculative } = negotiate(url, request, routeBase);
       const resolved = await resolveRoute(pathname);
-      if (!resolved) return notFoundResponse(target, pathname, locale, request, via);
+      // Only unowned paths vary by reader. A hook can consult arbitrary headers,
+      // and some CDNs ignore Vary, so keep these responses out of caches even
+      // when the page would normally be public. Leave raw handlers in control.
+      function finishPage(res: Response): Response {
+        if (negotiatedLocale) {
+          res.headers.append("vary", "accept-language, cookie");
+          res.headers.set("cache-control", "private, no-store");
+        }
+        return res;
+      }
+      if (!resolved) {
+        const miss = await notFoundResponse(target, pathname, locale, request, via);
+        return agent.api && isApiNamespace(url.pathname) ? miss : finishPage(miss);
+      }
 
       // ctx is identity/request only; db/kv/blob are ambient (read from the
       // request scope this whole handler runs inside — see runInScope below).
@@ -1075,7 +1110,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         const loadPromise = Promise.resolve(
           resolved.def.load ? resolved.def.load(ctx) : undefined,
         );
-        return renderStreamingDocument(resolved, loadPromise, ctx, breadcrumbs);
+        return finishPage(await renderStreamingDocument(resolved, loadPromise, ctx, breadcrumbs));
       }
 
       let data: unknown;
@@ -1083,9 +1118,9 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         data = resolved.def.load ? await resolved.def.load(ctx) : undefined;
       } catch {
         // unknown slug etc. → 404 (segment error boundaries are a later milestone)
-        return notFoundResponse(target, pathname, locale, undefined, via);
+        return finishPage(await notFoundResponse(target, pathname, locale, undefined, via));
       }
-      return renderProjection(resolved, target, data, ctx, via);
+      return finishPage(await renderProjection(resolved, target, data, ctx, via));
   }
 
   return {
