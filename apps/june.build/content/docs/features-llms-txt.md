@@ -5,7 +5,7 @@ description: The agent discovery surface — llms.txt, sitemap, robots, api-cata
 date: 2026-06-12
 section: Features
 order: "29"
-sources: [packages/core/src/discovery.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts]
+sources: [packages/core/src/discovery.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts, examples/i18n/june.config.ts, examples/i18n/app/greet/page.tsx, examples/i18n/messages/de.json]
 ---
 ## The feature
 
