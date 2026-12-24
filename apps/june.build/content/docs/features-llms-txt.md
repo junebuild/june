@@ -5,7 +5,7 @@ description: The agent discovery surface — llms.txt, sitemap, robots, api-cata
 date: 2026-06-12
 section: Features
 order: "29"
-sources: [packages/core/src/discovery.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts]
+sources: [packages/core/src/discovery.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts, examples/i18n/june.config.ts, examples/i18n/app/greet/page.tsx, examples/i18n/messages/de.json]
 ---
 ## The feature
 
@@ -275,6 +275,29 @@ links are the locales the entries listed, unless one of them sets
   locale at `/en`) is listed by a locale URL, `/en/en`. Bare, it reads as the
   locale's home, so the sitemap never lists it at that path: a route named
   `/en` appears at `/en/en` and `/de/en`.
+
+### Check a localized link before sharing it
+
+Pick a locale URL from `/sitemap.xml` or a localized Markdown link from
+`/llms.txt`. Keep its host and path prefix when checking the other formats.
+For example, try the German greeting in `examples/i18n` with an English
+language preference (replace the origin with your dev server's):
+
+```bash
+page=http://localhost:3000/de/greet
+curl -i -H 'Accept-Language: en' "$page"
+curl -i -H 'Accept-Language: en' "$page.md"
+curl -i -H 'Accept-Language: en' "$page.json"
+```
+
+Expect `200`, `<html lang="de">`, a canonical URL ending in `/de/greet`,
+and the greeting “Hallo, Ada!”. This route's loader returns `locale: "de"`,
+which appears in both JSON and the Markdown derived from it. Repeat with
+`Accept-Language: de`. The URL should still serve German.
+
+On your own routes, check only the projections the page offers. Your loader
+or `json()` defines the JSON fields. Check the actual text too, since a
+missing translation can fall back to the default language.
 
 ## The generated skill and the catalog
 
