@@ -187,6 +187,30 @@ describe("juneBuild()", () => {
   });
 });
 
+test("a prerendered page that negotiates must reach the worker for its redirect (#423)", async () => {
+  const root = await mkdtemp(join(fileURLToPath(new URL("..", import.meta.url)), ".tmp-locale-redirect-"));
+  try {
+    await mkdir(join(root, "app", "about"), { recursive: true });
+    await writeFile(join(root, "app/about/page.tsx"),
+      'export const prerender = true; export default function About() { return <main>About</main>; }');
+    await writeFile(join(root, "june.config.ts"), `export default {
+      i18n: { defaultLocale: "en", locales: { en: {}, de: { path: "/de" } },
+        prefixDefaultLocale: true, redirectUnownedPaths: true }
+    };`);
+    const built = await juneBuild(root);
+    expect(built.prerendered).not.toContain("/about");
+    expect(existsSync(join(root, "dist/assets/about.html"))).toBe(false);
+    const { default: worker } = await import(built.outFile);
+    const res = await worker.fetch(new Request("https://example.com/about", {
+      headers: { "accept-language": "de" },
+    }));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/de/about");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 describe("juneDeploy()", () => {
   test("rejects an unknown deploy target before any build/wrangler call", async () => {
     // The target check is the adapter seam: it runs FIRST, so an invalid target
