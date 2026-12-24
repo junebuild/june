@@ -1,5 +1,13 @@
 # @junejs/cli
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [[`22ca8f5`](https://github.com/junebuild/june/commit/22ca8f5f7f7e712ab1ccb7647dae47777f9114df)]:
+  - @junejs/server@0.2.12
+  - @junejs/core@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes

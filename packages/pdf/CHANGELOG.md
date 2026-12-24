@@ -1,5 +1,12 @@
 # @junejs/pdf
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/core@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes
