@@ -678,6 +678,8 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       : def.metadata;
     // The request URL stays bare for routing, loaders and hreflang. Only the
     // default canonical follows negotiation, shared by HTML and both twins.
+    // staticPaths publishes its entries verbatim. A prefixed variant may have no file.
+    if (cfg.staticBuild) return meta;
     if (!cfg.i18n || !ctx.locale || meta?.canonical || meta?.robots?.includes("noindex")) return meta;
     const path = routePathOf.get(ctx);
     if (!path || matchPinnedLocale(cfg.i18n, ctx.url.host, ctx.url.pathname)) return meta;
