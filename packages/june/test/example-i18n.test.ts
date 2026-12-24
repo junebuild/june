@@ -42,9 +42,12 @@ describe("locale routing + per-locale content", () => {
     expect(md.startsWith("---")).toBe(true);
   });
 
-  test("an untranslated locale falls back to the default file", async () => {
-    // fr has no docs/fr/ variant → served the default (English) intro.
-    const html = await (await get("/docs/intro", { "accept-language": "fr" })).text();
+  test("a locale domain can fall back to English content while retaining its locale", async () => {
+    const url = "http://june-fr.example/docs/intro";
+    const html = await (await app.fetch(new Request(url))).text();
+    expect(html).toContain('<html lang="fr">');
+    expect(await (await app.fetch(new Request(url + ".json"))).json()).toMatchObject({ locale: "fr" });
+    expect(await (await app.fetch(new Request(url + ".md"))).text()).toContain("title: Introduction");
     expect(html).toContain('<h1 id="introduction">Introduction</h1>');
   });
 });
@@ -84,4 +87,26 @@ describe("sitemap", () => {
     expect(xml).toContain('hreflang="de"');
     expect(xml).toContain('href="http://june-fr.example/"'); // fr home, absolute on its domain
   });
+});
+
+test("the sitemap's German greeting stays German across projections and reader preferences", async () => {
+  const sitemap = await (await get("/sitemap.xml")).text();
+  const page = "/de/greet";
+  expect(sitemap).toContain(`<loc>http://june.test${page}</loc>`);
+  const readers: Record<string, string>[] = [
+    { "accept-language": "en" },
+    { "accept-language": "de", cookie: "june-locale=en" },
+  ];
+  for (const headers of readers) {
+    const html = await get(page, headers);
+    const md = await get(page + ".md", headers);
+    const json = await get(page + ".json", headers);
+    expect([html.status, md.status, json.status]).toEqual([200, 200, 200]);
+    const document = await html.text();
+    expect(document).toContain('<html lang="de">');
+    expect(document).toContain(`rel="canonical" href="http://june.test${page}"`);
+    expect(document).toContain("Hallo, Ada!");
+    expect(await md.text()).toContain('"locale": "de"');
+    expect(await json.json()).toEqual({ locale: "de" });
+  }
 });
