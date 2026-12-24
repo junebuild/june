@@ -600,4 +600,38 @@ describe("negotiated page responses (#423)", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
     }
   });
+
+  test("disabled projections vary while resource and API responses keep their own headers", async () => {
+    const app = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: { ...i18n, prefixDefaultLocale: true },
+      routeList: () => [],
+      resolve: async (path) => {
+        if (path === "/raw") return {
+          params: {},
+          handler: () => new Response("raw", { headers: { vary: "origin", "cache-control": "public" } }),
+        };
+        if (path === "/page") return {
+          params: {},
+          chain: [],
+          def: route({ view: () => "page", md: false, json: false }),
+        };
+        return null;
+      },
+    });
+    const fetchPath = (path: string) => app.fetch(new Request("https://example.com" + path));
+    for (const path of ["/page.md", "/page.json"]) {
+      const miss = await fetchPath(path);
+      expect(miss.status).toBe(404);
+      expect(miss.headers.get("vary")).toContain("accept-language");
+      expect(miss.headers.get("cache-control")).toBe("private, no-store");
+    }
+    const raw = await fetchPath("/raw");
+    expect(raw.headers.get("vary")).toBe("origin");
+    expect(raw.headers.get("cache-control")).toBe("public");
+    const api = await fetchPath("/api/missing");
+    expect(api.status).toBe(404);
+    expect(api.headers.get("vary") ?? "").not.toContain("accept-language");
+  });
 });
