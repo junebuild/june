@@ -32,6 +32,9 @@ export type I18nConfig = {
   // true: the default locale also lives under "/<defaultLocale>"; a bare path is
   // ambiguous and negotiates.
   prefixDefaultLocale?: boolean;
+  // On servers, redirect GET/HEAD page requests that pin no locale to the
+  // negotiated locale URL (302). By default June renders them in place.
+  redirectUnownedPaths?: boolean;
   // Called ONLY for the ambiguous case (the URL pins no locale: a bare path where
   // the default locale is prefixed or on another domain). Return a locale to
   // force it, undefined to fall through to built-in negotiation (cookie →
