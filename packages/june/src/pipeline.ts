@@ -1015,6 +1015,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // host/path → locale, stripping the locale prefix off the front so the
       // router matches the bare route path. Only runs when `i18n` is configured.
       let locale: string | undefined;
+      let negotiatedLocale = false;
       let routeBase = url.pathname;
       if (cfg.i18n) {
         const pinned = matchPinnedLocale(cfg.i18n, url.host, url.pathname);
@@ -1027,6 +1028,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
           // say, then the built-in chain. The hook runs ONLY here, never when the
           // URL already pinned the locale, and a bare path pins an unprefixed
           // default locale.
+          negotiatedLocale = true;
           const override = cfg.i18n.resolveLocale?.({ url, headers: request.headers });
           locale =
             override && cfg.i18n.locales[override]
@@ -1044,7 +1046,20 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // --- routes ----------------------------------------------------------
       const { target, pathname, via, speculative } = negotiate(url, request, routeBase);
       const resolved = await resolveRoute(pathname);
-      if (!resolved) return notFoundResponse(target, pathname, locale, request, via);
+      // Only unowned paths vary by reader. A hook can consult arbitrary headers,
+      // and some CDNs ignore Vary, so keep these responses out of caches even
+      // when the page would normally be public. Leave raw handlers in control.
+      function finishPage(res: Response): Response {
+        if (negotiatedLocale) {
+          res.headers.append("vary", "accept-language, cookie");
+          res.headers.set("cache-control", "private, no-store");
+        }
+        return res;
+      }
+      if (!resolved) {
+        const miss = await notFoundResponse(target, pathname, locale, request, via);
+        return agent.api && isApiNamespace(url.pathname) ? miss : finishPage(miss);
+      }
 
       // ctx is identity/request only; db/kv/blob are ambient (read from the
       // request scope this whole handler runs inside — see runInScope below).
@@ -1075,7 +1090,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         const loadPromise = Promise.resolve(
           resolved.def.load ? resolved.def.load(ctx) : undefined,
         );
-        return renderStreamingDocument(resolved, loadPromise, ctx, breadcrumbs);
+        return finishPage(await renderStreamingDocument(resolved, loadPromise, ctx, breadcrumbs));
       }
 
       let data: unknown;
@@ -1083,9 +1098,9 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         data = resolved.def.load ? await resolved.def.load(ctx) : undefined;
       } catch {
         // unknown slug etc. → 404 (segment error boundaries are a later milestone)
-        return notFoundResponse(target, pathname, locale, undefined, via);
+        return finishPage(await notFoundResponse(target, pathname, locale, undefined, via));
       }
-      return renderProjection(resolved, target, data, ctx, via);
+      return finishPage(await renderProjection(resolved, target, data, ctx, via));
   }
 
   return {

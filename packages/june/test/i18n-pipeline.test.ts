@@ -520,3 +520,39 @@ describe("document social tags under i18n", () => {
     expect(await get("https://example.com/de/page")).toContain(`rel="canonical" href="https://example.com/de/page"`);
   });
 });
+
+describe("negotiated page responses (#423)", () => {
+  const pipeline = createPipeline({
+    docConfig,
+    agent: resolveAgent(undefined),
+    i18n: { ...i18n, prefixDefaultLocale: true },
+    routeList: () => [],
+    resolve: async (path) => path === "/missing" ? null : {
+      def: route<unknown>({
+        load: (ctx) => {
+          if (path === "/only-en" && ctx.locale !== "en") throw new Error("untranslated");
+          return { locale: ctx.locale };
+        },
+        view: () => React.createElement("p", null, "hi"),
+      }),
+      loading: path === "/stream" ? () => null : undefined,
+      params: {},
+      chain: [],
+    },
+  });
+  const get = (path: string, headers: Record<string, string> = { "accept-language": "de" }) =>
+    pipeline.fetch(new Request("http://example.com" + path, { headers }));
+
+  test("negotiation guards pages, streams, projections and localized errors against cache reuse", async () => {
+    for (const path of ["/thing", "/thing.md", "/thing.json", "/stream", "/only-en", "/missing"]) {
+      const res = await get(path);
+      expect(res.status).toBe(["/only-en", "/missing"].includes(path) ? 404 : 200);
+      expect(res.headers.get("vary")?.split(/, */).sort()).toEqual(["accept", "accept-language", "cookie"]);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      await res.text();
+    }
+    const pinned = await get("/de/thing.json");
+    expect(pinned.headers.get("vary")).toBe("accept");
+    expect(pinned.headers.get("cache-control")).toBeNull();
+  });
+});
