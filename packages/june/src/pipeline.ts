@@ -76,7 +76,7 @@ import {
 import type { Resources } from "@junejs/core/resources";
 
 import { iconLetter } from "./icon-letter";
-import { collectLlmsLinks, collectSitemapPages } from "./llms-links";
+import { collectLlmsLinks, collectSitemapPages, declaredPageLocales } from "./llms-links";
 import { webManifest } from "./web-manifest";
 import { negotiate, TITLE_HEADER, SEGMENT_HEADER, encodeTitle, type Negotiated } from "./negotiate";
 
@@ -686,6 +686,24 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     if (pinned?.locale === locale && pinned.pathname === path) return target;
   }
 
+  // A static declaration can exclude the site-wide choice. Reapply the
+  // reader's preferences within that set, then default to an available locale.
+  function redirectLocale(ctx: RouteContext, def: BrandedRoute, path: string, selected: string): string | undefined {
+    const i18n = cfg.i18n;
+    if (!i18n) return;
+    const only = declaredPageLocales(def, path, Object.keys(ctx.params).length > 0, { i18n, host: ctx.url.host });
+    if (!only) return selected;
+    const names = new Set(only.map((name) => name.toLowerCase()));
+    if (names.has(selected.toLowerCase())) return selected;
+    const locales = Object.fromEntries(Object.entries(i18n.locales).filter(([name]) => names.has(name.toLowerCase())));
+    const fallback = Object.hasOwn(locales, i18n.defaultLocale) ? i18n.defaultLocale : Object.keys(locales)[0];
+    if (!fallback) return;
+    return negotiateLocale({ locales, defaultLocale: fallback }, {
+      acceptLanguage: ctx.request.headers.get("accept-language"),
+      cookie: readCookie(ctx.request, LOCALE_COOKIE),
+    });
+  }
+
   function resolveMeta(def: BrandedRoute, data: unknown, ctx: RouteContext): Metadata | undefined {
     const meta = typeof def.metadata === "function"
       ? (def.metadata as (d: unknown, c: RouteContext) => Metadata)(data, ctx)
@@ -1111,10 +1129,13 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         (request.method === "GET" || request.method === "HEAD") &&
         (target === "fragment" || resolved.def[target] !== false)
       ) {
-        const page = localeTarget(url, pathname, locale);
+        const selected = redirectLocale(ctx, resolved.def, pathname, locale);
         // Validate the actual twin as well. A prefix may claim the HTML path
         // but not its .md twin (or vice versa). Home twins use /index.md.
-        const destination = via === "extension" && page ? localeTarget(url, url.pathname, locale) : page;
+        let destination = selected && localeTarget(url, pathname, selected);
+        if (selected && destination && via === "extension") {
+          destination = localeTarget(url, url.pathname, selected);
+        }
         if (destination) {
           const origin = destination.origin === url.origin ? "" : destination.origin;
           const location = origin + (docConfig.basePath ?? "") + destination.pathname + url.search;

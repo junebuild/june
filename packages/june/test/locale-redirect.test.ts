@@ -15,6 +15,7 @@ const config: I18nConfig = {
 
 function fixture(i18n = config, basePath = "", staticBuild = false) {
   let loads = 0;
+  let discoveries = 0;
   const page = route<unknown>({
     load: (ctx) => {
       loads++;
@@ -26,15 +27,32 @@ function fixture(i18n = config, basePath = "", staticBuild = false) {
     document: { site: { name: "Demo" }, basePath, speculationRules: null, speculationDelivery: "inline", viewTransitions: false },
     agent: resolveAgent(undefined),
     i18n,
+    resourceRoutes: [{ pattern: "/raw", handler: () => new Response("raw") }],
+    dynamicRoutes: [{
+      pattern: "/posts/[slug]",
+      def: route({
+        ...page,
+        llms: [
+          { path: "/posts/a", alternates: ["fr", "de"] },
+          { path: "/de/posts/b" },
+        ],
+      }),
+    }],
     routes: {
       "/": page, "/about": page, "/x": page,
       "/off": route({ view: () => "off", json: false, md: false }),
       "/only": route({ ...page, metadata: { alternates: ["en"] } }),
+      "/computed": route({
+        ...page,
+        llms: () => { discoveries++; return {}; },
+        metadata: () => { throw new Error("metadata callback ran during redirect"); },
+      }),
       "/listed": route({ ...page, llms: { alternates: ["fr"] } }),
     },
   }, { staticBuild });
   return {
     loads: () => loads,
+    discoveries: () => discoveries,
     get: (path: string, headers: Record<string, string> = {}, method = "GET") =>
       worker.fetch(new Request(new URL(path, "https://example.com"), { method, headers })),
   };
@@ -75,7 +93,7 @@ describe("opt-in locale redirects (#423)", () => {
 
   test("pinned URLs, disabled projections, non-GET, missing routes and static builds stay in place", async () => {
     const { get } = fixture();
-    for (const path of ["/de/about", "https://example.fr/about", "/sitemap.xml"]) {
+    for (const path of ["/de/about", "https://example.fr/about", "/sitemap.xml", "/raw"]) {
       expect((await get(path)).status).toBe(200);
     }
     for (const path of ["/off.md", "/off.json", "/missing", "/api/missing"]) {
@@ -84,6 +102,20 @@ describe("opt-in locale redirects (#423)", () => {
     expect((await get("/about", {}, "POST")).status).toBe(200);
     expect((await fixture(config, "", true).get("/about")).status).toBe(200);
     expect((await fixture({ ...config, prefixDefaultLocale: false }).get("/about", { "accept-language": "de" })).status).toBe(200);
+  });
+
+  test("use declared page locales without running the loader or discovery callbacks", async () => {
+    const app = fixture();
+    const de = { "accept-language": "de" };
+    expect((await app.get("/computed", de)).headers.get("location")).toBe("/de/computed");
+    expect((await app.get("/only", de)).headers.get("location")).toBe("/en/only");
+    expect((await app.get("/listed.md", de)).headers.get("location")).toBe("https://example.fr/listed.md");
+    expect((await app.get("/posts/a", { "accept-language": "en, de;q=0.8" })).headers.get("location"))
+      .toBe("/de/posts/a");
+    expect((await app.get("/posts/b.json")).headers.get("location")).toBe("/de/posts/b.json");
+    expect((await app.get("/posts/unknown", de)).headers.get("location")).toBe("/de/posts/unknown");
+    expect(app.loads()).toBe(0);
+    expect(app.discoveries()).toBe(0);
   });
 
   test("a longer prefix that claims the target keeps the original response", async () => {

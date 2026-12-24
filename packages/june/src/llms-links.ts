@@ -133,6 +133,22 @@ function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
   return words;
 }
 
+// A redirect can use declarations already on the matched route. Never invoke
+// discovery producers or loaders here. Visiting the destination does the load.
+export function declaredPageLocales(
+  def: BrandedRoute,
+  path: string,
+  dynamic: boolean,
+  site: Site,
+): Alternates {
+  const meta = typeof def.metadata === "object" ? def.metadata : undefined;
+  const declared = def.llms;
+  if (!declared || typeof declared === "function") return meta?.alternates;
+  const entries = Array.isArray(declared) ? declared : [declared];
+  const listed = { route: path, def, dynamic, entries, meta };
+  return pageLocales([listed], site).get(trim(path)) ?? meta?.alternates;
+}
+
 // `origin` is where the links are published: the public origin (plus basePath),
 // or just the basePath (or "") when no origin is known and they stay root-relative.
 // Under i18n its host is the one the links are read from: it decides which locale
