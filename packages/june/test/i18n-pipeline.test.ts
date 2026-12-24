@@ -572,6 +572,27 @@ describe("negotiated page responses (#423)", () => {
     }
   });
 
+  test("nested prefixes cannot redirect the canonical to another locale's home", async () => {
+    const app = createPipeline({
+      docConfig,
+      agent: resolveAgent(undefined),
+      i18n: { defaultLocale: "en", locales: { en: { path: "/en" }, de: { path: "/en/x" } } },
+      routeList: () => [],
+      resolve: async () => ({ def: route({ view: () => "page", json: (_, ctx) => ctx.locale }), params: {}, chain: [] }),
+    });
+    for (const [lang, path] of [["en", "/x"], ["de", "/en/x/x"]] as const) {
+      const request = (suffix: string) => app.fetch(new Request("https://example.com/x" + suffix, {
+        headers: { "accept-language": lang },
+      }));
+      const canonical = "https://example.com" + path;
+      expect(await (await request("")).text()).toContain(`rel="canonical" href="${canonical}"`);
+      expect(await (await request(".md")).text()).toContain(`canonical: "${canonical}"`);
+      const json = await request(".json");
+      expect(json.headers.get("link")).toContain(`<${canonical}>; rel="canonical"`);
+      expect(await json.json()).toBe(lang);
+    }
+  });
+
   test("cookie-selected domains, Accept negotiation and author metadata", async () => {
     const headers = { cookie: "june-locale=fr", "accept-language": "de" };
     const url = "http://example.fr/thing";

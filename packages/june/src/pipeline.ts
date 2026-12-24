@@ -687,10 +687,14 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       currentHost: ctx.url.host,
       protocol: ctx.url.protocol.slice(0, -1),
     });
+    // A longer prefix can claim the proposed URL for a different page. Check
+    // the destination host and route before adding the deployment base path.
+    const target = new URL(href, ctx.url);
+    const pinned = matchPinnedLocale(cfg.i18n, target.host, target.pathname);
+    if (pinned?.locale !== ctx.locale || pinned.pathname !== path) return meta;
     if (href.startsWith("/")) return { ...meta, canonical: href };
     // An absolute locale URL bypasses pageCanonical's root-relative basePath.
-    const domain = new URL(href);
-    return { ...meta, canonical: domain.origin + (docConfig.basePath ?? "") + domain.pathname };
+    return { ...meta, canonical: target.origin + (docConfig.basePath ?? "") + target.pathname };
   }
 
   async function renderMarkdown(
