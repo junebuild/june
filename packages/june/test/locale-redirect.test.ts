@@ -35,6 +35,10 @@ function fixture(i18n = config, basePath = "", staticBuild = false) {
         llms: [
           { path: "/posts/a", alternates: ["fr", "de"] },
           { path: "/de/posts/b" },
+          { path: "/de/posts/café" },
+          { path: "/posts/a/b", alternates: ["en"] },
+          { path: "/de/posts/a%2Fb" },
+          { path: "/de/posts/100%" },
         ],
       }),
     }],
@@ -47,6 +51,7 @@ function fixture(i18n = config, basePath = "", staticBuild = false) {
         llms: () => { discoveries++; return {}; },
         metadata: () => { throw new Error("metadata callback ran during redirect"); },
       }),
+      "/special": route({ ...page, llms: { path: "/de/%73pecial", alternates: ["de"] } }),
       "/listed": route({ ...page, llms: { alternates: ["fr"] } }),
     },
   }, { staticBuild });
@@ -116,6 +121,35 @@ describe("opt-in locale redirects (#423)", () => {
     expect((await app.get("/posts/unknown", de)).headers.get("location")).toBe("/de/posts/unknown");
     expect(app.loads()).toBe(0);
     expect(app.discoveries()).toBe(0);
+  });
+
+  test("compare decoded segments without splitting encoded slashes or decoding twice", async () => {
+    const { get } = fixture();
+    for (const path of ["/posts/caf%C3%A9", "/posts/caf%c3%a9.md", "/posts/a%2fb.json", "/posts/100%25"]) {
+      expect((await get(path)).headers.get("location")).toBe("/de" + path);
+    }
+    expect((await get("/special")).headers.get("location")).toBe("/de/special");
+    expect((await get("/posts/a%252Fb")).headers.get("location")).toBe("/en/posts/a%252Fb");
+  });
+
+  test("a prefixed index declaration restricts the optional root and its projections", async () => {
+    const worker = createWorker({
+      document: { site: { name: "Demo" }, speculationRules: null, speculationDelivery: "inline", viewTransitions: false },
+      agent: resolveAgent(undefined),
+      i18n: config,
+      routes: {},
+      dynamicRoutes: [{
+        pattern: "/[[...rest]]",
+        def: route({ view: () => "home", llms: [{ path: "/de/index" }, { path: "/de/docs/index" }] }),
+      }],
+    });
+    for (const [path, expected] of [
+      ["/", "/de"], ["/index", "/de"], ["/index.md", "/de/index.md"], ["/index.json", "/de/index.json"],
+      ["/docs", "/en/docs"], ["/docs/index", "/de/docs/index"],
+    ] as const) {
+      const res = await worker.fetch(new Request("https://example.com" + path));
+      expect(res.headers.get("location")).toBe(expected);
+    }
   });
 
   test("a longer prefix that claims the target keeps the original response", async () => {
