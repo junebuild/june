@@ -100,6 +100,8 @@ export type LoadingComponent = React.ComponentType;
 // params, and the layout chain (root→leaf) that wraps it.
 export type Resolved = {
   def: BrandedRoute;
+  // An optional segment can match without populating a single parameter.
+  dynamic?: boolean;
   params: Record<string, string>;
   chain: LayoutComponent[];
   // The nearest loading.tsx up the segment chain. Its presence opts a route
@@ -688,10 +690,10 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
 
   // A static declaration can exclude the site-wide choice. Reapply the
   // reader's preferences within that set, then default to an available locale.
-  function redirectLocale(ctx: RouteContext, def: BrandedRoute, path: string, selected: string): string | undefined {
+  function redirectLocale(ctx: RouteContext, resolved: Resolved, path: string, selected: string): string | undefined {
     const i18n = cfg.i18n;
     if (!i18n) return;
-    const only = declaredPageLocales(def, path, Object.keys(ctx.params).length > 0, { i18n, host: ctx.url.host });
+    const only = declaredPageLocales(resolved.def, path, resolved.dynamic === true, { i18n, host: ctx.url.host });
     if (!only) return selected;
     const names = new Set(only.map((name) => name.toLowerCase()));
     if (names.has(selected.toLowerCase())) return selected;
@@ -1129,7 +1131,7 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
         (request.method === "GET" || request.method === "HEAD") &&
         (target === "fragment" || resolved.def[target] !== false)
       ) {
-        const selected = redirectLocale(ctx, resolved.def, pathname, locale);
+        const selected = redirectLocale(ctx, resolved, pathname, locale);
         // Validate the actual twin as well. A prefix may claim the HTML path
         // but not its .md twin (or vice versa). Home twins use /index.md.
         let destination = selected && localeTarget(url, pathname, selected);

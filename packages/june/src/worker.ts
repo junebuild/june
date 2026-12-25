@@ -159,11 +159,12 @@ export function createWorker(
   const loadingFor = (key: string): LoadingComponent | undefined => manifest.loadings?.[key];
   const boundaryFor = (key: string): { index: number; key: string } | null =>
     manifest.layoutBoundaries?.[key] ?? null;
-  const resolvedPage = (def: BrandedRoute, key: string, params: Record<string, string>): Resolved => {
+  const resolvedPage = (def: BrandedRoute, key: string, params: Record<string, string>, dynamic: boolean): Resolved => {
     const b = boundaryFor(key);
     return {
       def,
       params,
+      dynamic,
       chain: chainFor(key),
       boundaryIndex: b?.index ?? null,
       boundaryKey: b?.key ?? null,
@@ -255,7 +256,7 @@ export function createWorker(
     resolve: async (pathname): Promise<Resolved | ResolvedResource | null> => {
       // Fast path: an app/ static page outranks every other route for its path.
       const staticDef = manifest.routes[pathname];
-      if (staticDef && !generated.has(pathname)) return resolvedPage(staticDef, pathname, {});
+      if (staticDef && !generated.has(pathname)) return resolvedPage(staticDef, pathname, {}, false);
       for (const r of table) {
         const m = pathname.match(r.regex);
         if (!m) continue;
@@ -267,7 +268,7 @@ export function createWorker(
             return v === undefined ? [] : [[n, decodeURIComponent(v)]];
           }),
         );
-        return r.handler ? { handler: r.handler, params } : resolvedPage(r.def, r.pattern, params);
+        return r.handler ? { handler: r.handler, params } : resolvedPage(r.def, r.pattern, params, r.names.length > 0);
       }
       return null;
     },

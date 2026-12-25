@@ -211,6 +211,43 @@ test("a prerendered page that negotiates must reach the worker for its redirect 
   }
 });
 
+test("absent optional parameters still use dynamic locale listings in dev and the bundle (#423)", async () => {
+  const root = await mkdtemp(join(fileURLToPath(new URL("..", import.meta.url)), ".tmp-optional-locale-"));
+  try {
+    const appDir = join(root, "app");
+    for (const [name, segment] of [["posts", "[[slug]]"], ["docs", "[[...rest]]"]] as const) {
+      const dir = join(appDir, name, segment);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "page.tsx"), `
+        export const llms = [{ path: "/de/${name}" }];
+        export function loader({ locale }) {
+          if (locale !== "de") throw new Error("missing translation");
+          return { locale };
+        }
+        export default function Page() { return <main>Hallo</main>; }
+      `);
+    }
+    await writeFile(join(root, "june.config.ts"), `export default {
+      i18n: { defaultLocale: "en", locales: { en: {}, de: { path: "/de" } },
+        prefixDefaultLocale: true, redirectUnownedPaths: true }
+    };`);
+    const dev = createApp({ appDir, config: await loadJuneConfig(root) });
+    const { default: worker } = await import((await juneBuild(root)).outFile);
+    for (const app of [dev, worker]) {
+      for (const path of ["/posts", "/docs", "/posts.md", "/docs.json"]) {
+        const res = await app.fetch(new Request("https://example.com" + path, { headers: { "accept-language": "en" } }));
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe("/de" + path);
+        const final = await app.fetch(new Request("https://example.com/de" + path));
+        expect(final.status).toBe(200);
+        expect(await final.text()).toContain(path.includes(".") ? '"de"' : "Hallo");
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 describe("juneDeploy()", () => {
   test("rejects an unknown deploy target before any build/wrangler call", async () => {
     // The target check is the adapter seam: it runs FIRST, so an invalid target

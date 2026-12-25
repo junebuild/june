@@ -27,6 +27,7 @@ export type SegmentMatch = {
 
 export type RouteTreeMatch = {
   file: string;
+  dynamic: boolean;
   params: Record<string, string>;
   segments: SegmentMatch[];
 };
@@ -187,6 +188,7 @@ export async function matchRouteTree(
     nodes: Node[],
     rest: string[],
     params: Record<string, string>,
+    dynamic: boolean,
   ): Promise<RouteTreeMatch | null> {
     const levels = (await Promise.all(nodes.map((n) => levelAt(n.dir, n.chain)))).flat();
 
@@ -197,7 +199,7 @@ export async function matchRouteTree(
       for (const base of [["page", "index"], ["route"]]) {
         for (const { dir: d, entries, segments } of levels) {
           const file = base.map((b) => fileFor(entries, d, b)).find(Boolean);
-          if (file) return { file, params, segments };
+          if (file) return { file, dynamic, params, segments };
         }
       }
     } else if (!options.pageConvention && rest.length === 1) {
@@ -205,7 +207,7 @@ export async function matchRouteTree(
       // (examples/rsc: about.tsx → /about). Only valid for the last segment.
       for (const { dir: d, entries, segments } of levels) {
         const leaf = fileFor(entries, d, rest[0]!);
-        if (leaf && !isSpecialFile(leaf) && !isPageFile(leaf)) return { file: leaf, params, segments };
+        if (leaf && !isSpecialFile(leaf) && !isPageFile(leaf)) return { file: leaf, dynamic, params, segments };
       }
     }
 
@@ -228,7 +230,7 @@ export async function matchRouteTree(
       // without setting the param.
       for (const name of names) {
         if (!(isOptionalDir(name) || isOptionalCatchAllDir(name))) continue;
-        const hit = await descend(children.get(name)!, [], params);
+        const hit = await descend(children.get(name)!, [], params, true);
         if (hit) return hit;
       }
       return null;
@@ -240,12 +242,12 @@ export async function matchRouteTree(
       let hit: RouteTreeMatch | null = null;
       if (isParamDir(name) || isOptionalDir(name)) {
         // [param] and [[param]] consume one segment
-        hit = await descend(into, tail, { ...params, [paramName(name)]: head });
+        hit = await descend(into, tail, { ...params, [paramName(name)]: head }, true);
       } else if (isCatchAllDir(name) || isOptionalCatchAllDir(name)) {
         // [...catchAll] and [[...catchAll]] consume everything remaining
-        hit = await descend(into, [], { ...params, [paramName(name)]: rest.join("/") });
+        hit = await descend(into, [], { ...params, [paramName(name)]: rest.join("/") }, true);
       } else if (name === head) {
-        hit = await descend(into, tail, params); // exact static dir
+        hit = await descend(into, tail, params, dynamic); // exact static dir
       }
       if (hit) return hit;
     }
@@ -253,7 +255,7 @@ export async function matchRouteTree(
     return null;
   }
 
-  return descend([{ dir: appDir, chain: [] }], urlSegments, {});
+  return descend([{ dir: appDir, chain: [] }], urlSegments, {}, false);
 }
 
 // 404 path: walk the longest matchable STATIC prefix of the URL collecting
