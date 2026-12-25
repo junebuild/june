@@ -14,6 +14,34 @@ before you upgrade lists it under **Known limitations**.
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-25
+
+June can now redirect readers to the URL for their preferred language. No migration
+is needed. This release includes the fixes prepared for 0.2.12, which never shipped on npm.
+
+### Added
+
+- Set `i18n.redirectUnownedPaths: true` to temporarily redirect GET and HEAD page
+  requests when the URL does not select a locale. For example, with every locale
+  prefixed, a German preference sends `/about.md?q=1` to `/de/about.md?q=1` with a
+  302. June preserves the query and projection and respects statically declared
+  page locales. By default, June still renders in place. URLs that already select
+  a locale and static exports are unchanged (#423, #450).
+
+### Fixed
+
+- Pages that negotiate a language now send `Cache-Control: private, no-store` and
+  vary by `Accept`, `Accept-Language` and `Cookie`, preventing shared caches from
+  serving one reader's language to another (#448).
+- HTML, Markdown and JSON use the negotiated locale's HTML URL as the default
+  canonical when it resolves to the same page in that locale. Explicit canonical
+  overrides still take precedence (#448).
+
+### Known limitations
+
+- Redirects use static metadata and inline `llms` entries. If a loader alone knows
+  which translations exist, the destination can still return 404 (#450).
+
 ## [0.2.11] - 2026-12-13
 
 Request-scoped `waitUntil` for loaders and actions, and proper WebMCP error surfacing. No
@@ -745,7 +773,8 @@ Island v2 hardening — it can now fully replace the (now-removed) legacy `<Isla
   opt-in requirements, the `moveBefore` same-document boundary, and React-owned-DOM
   opacity.
 
-[Unreleased]: https://github.com/junebuild/june/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/junebuild/june/compare/v0.2.13...HEAD
+[0.2.13]: https://github.com/junebuild/june/compare/v0.2.11...v0.2.13
 [0.2.11]: https://github.com/junebuild/june/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/junebuild/june/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/junebuild/june/compare/v0.2.8...v0.2.9
