@@ -1,5 +1,15 @@
 # @junejs/server
 
+## 0.2.13
+
+### Patch Changes
+
+- [#450](https://github.com/junebuild/june/pull/450) [`c87e46d`](https://github.com/junebuild/june/commit/c87e46de51935aceef411c79b856ca02a95ffa1b) Thanks [@linyiru](https://github.com/linyiru)! - Set `i18n.redirectUnownedPaths: true` to send GET and HEAD page requests without a fixed locale to the negotiated locale URL with a temporary 302. June preserves the query and Markdown or JSON projection. Existing apps keep rendering in place by default. URLs with a fixed locale and static exports are unchanged.
+
+- Updated dependencies [[`c87e46d`](https://github.com/junebuild/june/commit/c87e46de51935aceef411c79b856ca02a95ffa1b)]:
+  - @junejs/core@0.2.13
+  - @junejs/db@0.2.13
+
 ## 0.2.12
 
 ### Patch Changes
