@@ -5,7 +5,7 @@ description: The agent discovery surface — llms.txt, sitemap, robots, api-cata
 date: 2026-06-12
 section: Features
 order: "29"
-sources: [packages/core/src/discovery.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts, examples/i18n/june.config.ts, examples/i18n/app/greet/page.tsx, examples/i18n/messages/de.json]
+sources: [packages/core/src/discovery.ts, packages/core/src/i18n.ts, packages/core/src/route.ts, packages/june/src/llms-links.ts, packages/june/src/pipeline.ts, packages/june/src/build.ts, examples/i18n/june.config.ts, examples/i18n/app/greet/page.tsx, examples/i18n/messages/de.json]
 ---
 ## The feature
 
@@ -217,7 +217,7 @@ path. With an unprefixed default locale that path is the default locale's URL,
 and the sitemap's first entry for the page.
 
 Where every locale has a path prefix (a `path` on each, or
-`prefixDefaultLocale`), the bare path is no locale's URL. A server still
+`prefixDefaultLocale`), the bare path is no locale's URL. By default a server
 answers it by negotiating a language. For example, a German reader can get
 a German page at `/about` with a canonical URL of `/de/about`. The default
 canonical for `/about.md` and `/about.json` points to the same HTML page
@@ -238,7 +238,7 @@ the entry has no locale prefix.
 The one place the bare path is still listed is a host where no locale lives:
 every locale on its own domain, and the sitemap read from another host, such
 as a preview deploy. The page has no locale URL there, so its bare path is the
-entry.
+entry unless the server redirects it.
 
 A `static()` build's sitemap names files, so a dynamic route's pages are held
 to what its `staticPaths` wrote. A static route is prerendered in every
@@ -286,6 +286,41 @@ links are the locales the entries listed, unless one of them sets
   locale at `/en`) is listed by a locale URL, `/en/en`. Bare, it reads as the
   locale's home, so the sitemap never lists it at that path: a route named
   `/en` appears at `/en/en` and `/de/en`.
+
+### Redirect a path that has no fixed locale
+
+To send a reader to the negotiated locale URL, enable `redirectUnownedPaths`
+in `june.config.ts`:
+
+```ts
+export default defineJune({
+  i18n: {
+    defaultLocale: "en",
+    locales: { en: {}, de: { path: "/de" } },
+    prefixDefaultLocale: true,
+    redirectUnownedPaths: true,
+  },
+});
+```
+
+With `Accept-Language: de` and no saved preference, `GET /about.md?q=1`
+returns a temporary `302` to `/de/about.md?q=1`. The same rule applies to
+HTML, JSON and HEAD requests. The redirect is private and non-storable.
+An explicit locale URL stays put, including the bare path when the default
+locale has no prefix. Other methods and resource handlers keep their usual
+behavior. The sitemap omits redirects and `x-default` keeps its existing target.
+
+June checks static `metadata.alternates` and inline `llms` entries before
+redirecting. If the selected locale is unavailable, June tries the reader's
+remaining preferences, then the default locale, then the first available
+locale in configuration order. June runs no loader or discovery callback
+to choose a destination. When availability depends on loaded data, the
+destination can still return 404. A prefix collision that would send the
+reader to a different page keeps the response at the original URL.
+
+Server builds leave these paths to the worker even when the page requests
+prerendering. A `static()` export keeps its existing files and adds no
+redirects.
 
 ### Check a localized link before sharing it
 

@@ -76,7 +76,7 @@ import {
 import type { Resources } from "@junejs/core/resources";
 
 import { iconLetter } from "./icon-letter";
-import { collectLlmsLinks, collectSitemapPages } from "./llms-links";
+import { collectLlmsLinks, collectSitemapPages, declaredPageLocales } from "./llms-links";
 import { webManifest } from "./web-manifest";
 import { negotiate, TITLE_HEADER, SEGMENT_HEADER, encodeTitle, type Negotiated } from "./negotiate";
 
@@ -100,6 +100,8 @@ export type LoadingComponent = React.ComponentType;
 // params, and the layout chain (root→leaf) that wraps it.
 export type Resolved = {
   def: BrandedRoute;
+  // An optional segment can match without populating a single parameter.
+  dynamic?: boolean;
   params: Record<string, string>;
   chain: LayoutComponent[];
   // The nearest loading.tsx up the segment chain. Its presence opts a route
@@ -672,6 +674,38 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     ].join("\n");
   }
 
+  // Canonicals and redirects must round-trip through the same prefix matcher.
+  // A longer prefix can claim the proposed URL for another locale or route.
+  function localeTarget(url: URL, path: string, locale: string): URL | undefined {
+    if (!cfg.i18n) return;
+    const href = localeHref(cfg.i18n, path, locale, {
+      currentHost: url.host,
+      protocol: url.protocol.slice(0, -1),
+    });
+    const target = new URL(href, url);
+    if (href.startsWith("/") && target.origin !== url.origin) return;
+    const pinned = matchPinnedLocale(cfg.i18n, target.host, target.pathname);
+    if (pinned?.locale === locale && pinned.pathname === path) return target;
+  }
+
+  // A static declaration can exclude the site-wide choice. Reapply the
+  // reader's preferences within that set, then default to an available locale.
+  function redirectLocale(ctx: RouteContext, resolved: Resolved, path: string, selected: string): string | undefined {
+    const i18n = cfg.i18n;
+    if (!i18n) return;
+    const only = declaredPageLocales(resolved.def, path, resolved.dynamic === true, { i18n, host: ctx.url.host });
+    if (!only) return selected;
+    const names = new Set(only.map((name) => name.toLowerCase()));
+    if (names.has(selected.toLowerCase())) return selected;
+    const locales = Object.fromEntries(Object.entries(i18n.locales).filter(([name]) => names.has(name.toLowerCase())));
+    const fallback = Object.hasOwn(locales, i18n.defaultLocale) ? i18n.defaultLocale : Object.keys(locales)[0];
+    if (!fallback) return;
+    return negotiateLocale({ locales, defaultLocale: fallback }, {
+      acceptLanguage: ctx.request.headers.get("accept-language"),
+      cookie: readCookie(ctx.request, LOCALE_COOKIE),
+    });
+  }
+
   function resolveMeta(def: BrandedRoute, data: unknown, ctx: RouteContext): Metadata | undefined {
     const meta = typeof def.metadata === "function"
       ? (def.metadata as (d: unknown, c: RouteContext) => Metadata)(data, ctx)
@@ -683,16 +717,9 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
     if (!cfg.i18n || !ctx.locale || meta?.canonical || meta?.robots?.includes("noindex")) return meta;
     const path = routePathOf.get(ctx);
     if (!path || matchPinnedLocale(cfg.i18n, ctx.url.host, ctx.url.pathname)) return meta;
-    const href = localeHref(cfg.i18n, path, ctx.locale, {
-      currentHost: ctx.url.host,
-      protocol: ctx.url.protocol.slice(0, -1),
-    });
-    // A longer prefix can claim the proposed URL for a different page. Check
-    // the destination host and route before adding the deployment base path.
-    const target = new URL(href, ctx.url);
-    const pinned = matchPinnedLocale(cfg.i18n, target.host, target.pathname);
-    if (pinned?.locale !== ctx.locale || pinned.pathname !== path) return meta;
-    if (href.startsWith("/")) return { ...meta, canonical: href };
+    const target = localeTarget(ctx.url, path, ctx.locale);
+    if (!target) return meta;
+    if (target.origin === ctx.url.origin) return { ...meta, canonical: target.pathname };
     // An absolute locale URL bypasses pageCanonical's root-relative basePath.
     return { ...meta, canonical: target.origin + (docConfig.basePath ?? "") + target.pathname };
   }
@@ -1097,6 +1124,26 @@ export function createPipeline(cfg: PipelineConfig): Pipeline {
       // Resource route (route.*): a raw-Response handler — no projection, no doc
       // shell. It's matched like any route, so it can't shadow a page.
       if ("handler" in resolved) return resolved.handler(request, ctx);
+      // Resolve the page first so a missing route, raw handler or disabled
+      // projection never redirects. Load data only on the destination request.
+      if (
+        negotiatedLocale && locale && cfg.i18n?.redirectUnownedPaths && !cfg.staticBuild &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        (target === "fragment" || resolved.def[target] !== false)
+      ) {
+        const selected = redirectLocale(ctx, resolved, pathname, locale);
+        // Validate the actual twin as well. A prefix may claim the HTML path
+        // but not its .md twin (or vice versa). Home twins use /index.md.
+        let destination = selected && localeTarget(url, pathname, selected);
+        if (selected && destination && via === "extension") {
+          destination = localeTarget(url, url.pathname, selected);
+        }
+        if (destination) {
+          const origin = destination.origin === url.origin ? "" : destination.origin;
+          const location = origin + (docConfig.basePath ?? "") + destination.pathname + url.search;
+          return finishPage(new Response(null, { status: 302, headers: { location, vary: "accept" } }));
+        }
+      }
       // Streaming Suspense: a view request on a route with loading.tsx AND
       // static metadata flushes the shell + fallback before load() resolves.
       // (data-derived metadata can't stream — the <head> needs the title.)

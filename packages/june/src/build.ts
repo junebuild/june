@@ -28,7 +28,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { loadJuneConfig } from "./config-loader";
 import { buildLinkHeader } from "@junejs/core/discovery";
 import { PRERENDER_ORIGIN } from "@junejs/core/document";
-import { localeHref } from "@junejs/core/i18n";
+import { localeHref, matchPinnedLocale } from "@junejs/core/i18n";
 import type { BrandedRoute } from "@junejs/core/route";
 import type { ResourcePlan } from "./adapter";
 import { generateAgentModule } from "./agent-compile";
@@ -441,6 +441,9 @@ export async function juneBuild(
     const def = manifest.routes[r.path];
     if (!def) continue;
     if (!isStatic && !def.prerender) continue;
+    // A bare asset would bypass the worker's per-reader 302. Check the
+    // default origin here, since prerender has no incoming locale domain.
+    if (!isStatic && i18n?.redirectUnownedPaths && !matchPinnedLocale(i18n, "", r.path)) continue;
     for (const p of localeVariants(r.path)) await prerenderOne(p, def);
   }
 

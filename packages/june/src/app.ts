@@ -316,6 +316,7 @@ export function createApp({ appDir: appDirInput, config = {} }: CreateAppOptions
         return {
           def,
           params: match.params,
+          dynamic: match.dynamic,
           chain,
           boundaryIndex,
           boundaryKey,

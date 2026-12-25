@@ -230,8 +230,8 @@ function imageLocs(
 // URL is a file or a 404. Under i18n a bare path no locale owns is no entry on
 // any host: it negotiates, so it is no one page. A server keeps it for the one
 // page that has no other URL there, where no locale lives on the sitemap's
-// host; a static() build writes nothing at it, so there it is refused outright
-// (localePageHrefs' `pinnedOnly`).
+// host. A static build or a server redirecting unowned paths must omit even
+// that fallback, since the URL cannot serve the page in place.
 export function sitemapXml(
   origin: string,
   routes: Array<string | SitemapPage>,
@@ -266,7 +266,7 @@ export function sitemapXml(
       const links = localeAlternates(i18n, r, at).map(
         (a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${xmlEscape(abs(a.href))}"/>`,
       );
-      const hrefs = localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild });
+      const hrefs = localePageHrefs(i18n, r, { ...at, pinnedOnly: opts.staticBuild || i18n.redirectUnownedPaths });
       // a page with files of its own is listed where those are, and nowhere else
       const written = prerendered && new Set(prerendered);
       const emitted = written ? hrefs.filter((h) => written.has(h)) : hrefs;

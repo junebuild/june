@@ -87,8 +87,8 @@ function locate(site: Site, path: string): { key: string; locale?: string; prefi
 // on the route "/about"). Any other is an llms.txt pointer elsewhere.
 // Only a path an entry WROTE is read for a locale prefix. A route path is a route
 // path: the static route "/en" beside a locale at "/en" is the page "/en".
-const ownEntries = (site: Site, route: string, entries: LlmsEntry[] = []) =>
-  entries.filter((e) => e.path === undefined || locate(site, e.path).key === trim(route));
+const ownEntries = (site: Site, route: string, entries: LlmsEntry[] = [], keyOf = trim) =>
+  entries.filter((e) => e.path === undefined || keyOf(locate(site, e.path).key) === keyOf(route));
 
 // Which locales each listed page exists in (#406), keyed by route path, from
 // what is known without a load. undefined → every locale.
@@ -104,12 +104,12 @@ const ownEntries = (site: Site, route: string, entries: LlmsEntry[] = []) =>
 //     set (#412). A bare path listed beside them adds the locale it is the URL
 //     of; where it only negotiates, the page is in every locale, as a bare path
 //     always meant. A bare path alone still says nothing.
-function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
+function pageLocales(listed: Listed[], site: Site, keyOf = trim): Map<string, Alternates> {
   const words = new Map<string, Alternates>();
   for (const { route, dynamic, entries, meta } of listed) {
     if (dynamic) continue;
-    const said = ownEntries(site, route, entries).find((e) => e.alternates !== undefined);
-    words.set(trim(route), said ? said.alternates : meta?.alternates);
+    const said = ownEntries(site, route, entries, keyOf).find((e) => e.alternates !== undefined);
+    words.set(keyOf(route), said ? said.alternates : meta?.alternates);
   }
   const served = new Set(words.keys());
   const named = new Map<string, { locales: string[]; prefixed: boolean; every: boolean }>();
@@ -117,7 +117,8 @@ function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
     if (!dynamic) continue;
     for (const entry of entries) {
       if (!entry.path) continue;
-      const { key, locale, prefixed } = locate(site, entry.path);
+      const { key: path, locale, prefixed } = locate(site, entry.path);
+      const key = keyOf(path);
       if (served.has(key)) continue;
       if (words.get(key) === undefined) words.set(key, entry.alternates); // the first word wins
       const names = named.get(key) ?? { locales: [], prefixed: false, every: false };
@@ -131,6 +132,39 @@ function pageLocales(listed: Listed[], site: Site): Map<string, Alternates> {
     if (words.get(key) === undefined && names.prefixed && !names.every) words.set(key, names.locales);
   }
   return words;
+}
+
+// Compare route paths after locale matching. Only /index aliases home.
+// Decode each segment once and re-escape it so %2F stays inside the slug.
+// Use these keys only for lookup, leaving published and redirected URLs intact.
+function redirectKey(path: string): string {
+  const route = trim(path);
+  if (route === "/index") return "/";
+  if (/^[a-zA-Z0-9/._~-]+$/.test(route)) return route;
+  return route.split("/").map((segment) => {
+    try {
+      return encodeURIComponent(decodeURIComponent(segment));
+    } catch {
+      // An authored path may contain a literal percent sign.
+      return encodeURIComponent(segment);
+    }
+  }).join("/");
+}
+
+// A redirect can use declarations already on the matched route. Never invoke
+// discovery producers or loaders here. Visiting the destination does the load.
+export function declaredPageLocales(
+  def: BrandedRoute,
+  path: string,
+  dynamic: boolean,
+  site: Site,
+): Alternates {
+  const meta = typeof def.metadata === "object" ? def.metadata : undefined;
+  const declared = def.llms;
+  if (!declared || typeof declared === "function") return meta?.alternates;
+  const entries = Array.isArray(declared) ? declared : [declared];
+  const listed = { route: path, def, dynamic, entries, meta };
+  return pageLocales([listed], site, redirectKey).get(redirectKey(path)) ?? meta?.alternates;
 }
 
 // `origin` is where the links are published: the public origin (plus basePath),
