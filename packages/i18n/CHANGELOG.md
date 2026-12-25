@@ -1,5 +1,12 @@
 # @junejs/i18n
 
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @junejs/db@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes

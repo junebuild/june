@@ -1,5 +1,17 @@
 # @junejs/server
 
+## 0.2.12
+
+### Patch Changes
+
+- [#448](https://github.com/junebuild/june/pull/448) [`22ca8f5`](https://github.com/junebuild/june/commit/22ca8f5f7f7e712ab1ccb7647dae47777f9114df) Thanks [@linyiru](https://github.com/linyiru)! - When a URL has no fixed locale, June now marks negotiated pages and their projections as private and non-storable and varies them by language and cookie. URLs that already select a locale keep their existing cache policy.
+
+  On the server, HTML, Markdown and JSON now use the selected locale’s HTML URL as the default canonical when it resolves to the same page in that locale. Static exports keep the generated path. Explicit canonical overrides still take precedence.
+
+- Updated dependencies []:
+  - @junejs/core@0.2.12
+  - @junejs/db@0.2.12
+
 ## 0.2.11
 
 ### Patch Changes
